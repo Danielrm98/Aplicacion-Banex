@@ -18,6 +18,13 @@ import { useBarcadillaCuadrillaPendientes } from '../lib/useBarcadillaCuadrillaP
 import { useBarcadillaCuadrilla } from '../lib/useBarcadillaCuadrilla'
 import { EDADES_BARCADILLA, type BarcadillaViaje, type BarcadillaViajeInput, type EdadBarcadilla } from '../types/barcadillaViaje'
 import { ROLES_CUADRILLA, type BarcadillaCuadrilla, type BarcadillaCuadrillaInput, type RolCuadrilla } from '../types/barcadillaCuadrilla'
+import {
+  exportBarcadillaToExcel,
+  exportBarcadillaToPdf,
+  type ColumnaEdadExport,
+  type FilaViajeExport,
+  type FilaConsolidadoLoteExport,
+} from '../lib/exportUtils'
 import TabButton from '../components/TabButton'
 import type { Finca } from '../types/finca'
 import type { Lote } from '../types/lote'
@@ -409,6 +416,66 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
   const totalViajesCuadrillas = porCuadrilla.reduce((s, f) => s + f.viajes, 0)
   const totalRacimosCuadrillas = porCuadrilla.reduce((s, f) => s + f.racimos, 0)
 
+  const [exportandoExcel, setExportandoExcel] = useState(false)
+  const [exportandoPdf, setExportandoPdf] = useState(false)
+  const [errorExportar, setErrorExportar] = useState<string | null>(null)
+
+  // Mismos datos para Excel y PDF — "al final del día" (hora de cada viaje,
+  // garruchero, racimos por lote y edad), igual al formato en papel.
+  function datosParaExportar() {
+    const columnasExport: ColumnaEdadExport[] = columnas.map((c) => ({ edad: c.edad, color: c.color }))
+    const viajesExport: FilaViajeExport[] = viajesVisibles.map((v, i) => ({
+      viaje: i + 1,
+      hora: v.hora?.slice(0, 5) ?? '—',
+      lote: loteDe.get(v.lote_id)?.nombre ?? '—',
+      garruchero: v.garruchero || '—',
+      valoresPorEdad: EDADES_BARCADILLA.map((edad) => v[`racimos_edad_${edad}` as const]),
+      total: EDADES_BARCADILLA.reduce((s, edad) => s + v[`racimos_edad_${edad}` as const], 0),
+    }))
+    const consolidadoExport: FilaConsolidadoLoteExport[] = consolidado.map((f) => ({
+      lote: f.lote,
+      valoresPorEdad: f.valoresPorEdad,
+      total: f.total,
+    }))
+    return {
+      finca: finca.nombre,
+      fecha,
+      semana,
+      anio,
+      columnas: columnasExport,
+      viajes: viajesExport,
+      consolidado: consolidadoExport,
+      totalesPorEdad,
+      totalGeneral,
+    }
+  }
+
+  async function exportarExcel() {
+    setErrorExportar(null)
+    setExportandoExcel(true)
+    try {
+      const nombreArchivo = `barcadilla_${finca.nombre}_${fecha}.xlsx`.replace(/\s+/g, '_')
+      await exportBarcadillaToExcel(datosParaExportar(), nombreArchivo)
+    } catch (err) {
+      setErrorExportar(err instanceof Error ? err.message : 'No se pudo exportar el Excel.')
+    } finally {
+      setExportandoExcel(false)
+    }
+  }
+
+  function exportarPdf() {
+    setErrorExportar(null)
+    setExportandoPdf(true)
+    try {
+      const nombreArchivo = `barcadilla_${finca.nombre}_${fecha}.pdf`.replace(/\s+/g, '_')
+      exportBarcadillaToPdf(datosParaExportar(), nombreArchivo)
+    } catch (err) {
+      setErrorExportar(err instanceof Error ? err.message : 'No se pudo generar el PDF.')
+    } finally {
+      setExportandoPdf(false)
+    }
+  }
+
   if (loading || !pendientesCargados || loadingCuadrilla || !pendientesCuadrillaCargados) {
     return <p className="py-8 text-center text-sm text-gray-500">Cargando...</p>
   }
@@ -760,6 +827,24 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
           )}
         </table>
       </div>
+
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <button
+          onClick={exportarExcel}
+          disabled={exportandoExcel || viajesVisibles.length === 0}
+          className="rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 shadow-sm transition-colors hover:border-banex-300 hover:bg-banex-50 hover:text-banex-700 disabled:opacity-50"
+        >
+          {exportandoExcel ? 'Generando Excel...' : 'Exportar a Excel'}
+        </button>
+        <button
+          onClick={exportarPdf}
+          disabled={exportandoPdf || viajesVisibles.length === 0}
+          className="rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 shadow-sm transition-colors hover:border-banex-300 hover:bg-banex-50 hover:text-banex-700 disabled:opacity-50"
+        >
+          {exportandoPdf ? 'Generando PDF...' : 'Generar PDF'}
+        </button>
+      </div>
+      {errorExportar && <p className="mt-2 text-sm text-red-600">{errorExportar}</p>}
         </>
       )}
     </div>

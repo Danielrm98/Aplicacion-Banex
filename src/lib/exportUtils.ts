@@ -714,3 +714,145 @@ export async function exportLluviaToExcel(filas: FilaExportLluvia[], filename = 
   const buffer = await workbook.xlsx.writeBuffer()
   downloadBlob(new Blob([buffer], { type: 'application/octet-stream' }), filename)
 }
+
+export interface ColumnaEdadExport {
+  edad: number
+  color: ColorCinta
+}
+
+export interface FilaViajeExport {
+  viaje: number
+  hora: string
+  lote: string
+  garruchero: string
+  valoresPorEdad: number[] // mismo orden que `columnas`
+  total: number
+}
+
+export interface FilaConsolidadoLoteExport {
+  lote: string
+  valoresPorEdad: number[]
+  total: number
+}
+
+interface ParametrosBarcadilla {
+  finca: string
+  fecha: string
+  semana: number
+  anio: number
+  columnas: ColumnaEdadExport[]
+  viajes: FilaViajeExport[]
+  consolidado: FilaConsolidadoLoteExport[]
+  totalesPorEdad: number[]
+  totalGeneral: number
+}
+
+/** Encabezado de edad con el color real de esa cinta, igual al badge que ya se ve en la app. */
+function encabezadoEdad(celda: ExcelJS.Cell, color: ColorCinta) {
+  const estilo = ESTILO_CINTA[color]
+  celda.font = { bold: true, color: { argb: argbDe(estilo.texto) } }
+  celda.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: argbDe(estilo.bg) } }
+  celda.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
+}
+
+export async function exportBarcadillaToExcel(params: ParametrosBarcadilla, filename = 'barcadilla.xlsx') {
+  const { finca, fecha, semana, anio, columnas, viajes, consolidado, totalesPorEdad, totalGeneral } = params
+  const workbook = new ExcelJS.Workbook()
+
+  // --- Hoja 1: viajes, uno por fila (igual al formato en papel) ---
+  const encabezadosViajes = [
+    'Viaje',
+    'Hora',
+    'Lote',
+    'Garruchero',
+    ...columnas.map((c) => `Edad ${c.edad}`),
+    'Total racimos',
+  ]
+  const sheetViajes = workbook.addWorksheet('Viajes')
+  sheetViajes.mergeCells(1, 1, 1, encabezadosViajes.length)
+  sheetViajes.getCell(1, 1).value = `${finca} · ${fecha} · Semana ${semana}/${anio}`
+  sheetViajes.getCell(1, 1).font = { bold: true, size: 12 }
+  sheetViajes.addRow([])
+
+  sheetViajes.getColumn(1).width = 10
+  sheetViajes.getColumn(2).width = 10
+  sheetViajes.getColumn(3).width = 14
+  sheetViajes.getColumn(4).width = 22
+  for (let i = 0; i < columnas.length; i++) sheetViajes.getColumn(5 + i).width = 12
+  sheetViajes.getColumn(5 + columnas.length).width = 16
+
+  const filaEncabezadoViajes = sheetViajes.addRow(encabezadosViajes)
+  filaEncabezadoViajes.font = { bold: true }
+  columnas.forEach((c, i) => encabezadoEdad(filaEncabezadoViajes.getCell(5 + i), c.color))
+
+  for (const v of viajes) {
+    sheetViajes.addRow([v.viaje, v.hora, v.lote, v.garruchero, ...v.valoresPorEdad, v.total])
+  }
+
+  const filaTotalViajes = sheetViajes.addRow(['', '', '', 'TOTAL', ...totalesPorEdad, totalGeneral])
+  filaTotalViajes.font = { bold: true }
+
+  sheetViajes.autoFilter = { from: { row: 3, column: 1 }, to: { row: 3, column: encabezadosViajes.length } }
+  sheetViajes.views = [{ state: 'frozen', xSplit: 0, ySplit: 3 }]
+
+  // --- Hoja 2: consolidado lote a lote ---
+  const encabezadosConsolidado = ['Lote', ...columnas.map((c) => `Edad ${c.edad}`), 'Total']
+  const sheetConsolidado = workbook.addWorksheet('Consolidado por lote')
+  sheetConsolidado.mergeCells(1, 1, 1, encabezadosConsolidado.length)
+  sheetConsolidado.getCell(1, 1).value = `${finca} · ${fecha} · Semana ${semana}/${anio}`
+  sheetConsolidado.getCell(1, 1).font = { bold: true, size: 12 }
+  sheetConsolidado.addRow([])
+
+  sheetConsolidado.getColumn(1).width = 16
+  for (let i = 0; i < columnas.length; i++) sheetConsolidado.getColumn(2 + i).width = 12
+  sheetConsolidado.getColumn(2 + columnas.length).width = 14
+
+  const filaEncabezadoConsolidado = sheetConsolidado.addRow(encabezadosConsolidado)
+  filaEncabezadoConsolidado.font = { bold: true }
+  columnas.forEach((c, i) => encabezadoEdad(filaEncabezadoConsolidado.getCell(2 + i), c.color))
+
+  for (const f of consolidado) {
+    sheetConsolidado.addRow([f.lote, ...f.valoresPorEdad, f.total])
+  }
+  const filaTotalConsolidado = sheetConsolidado.addRow(['TOTAL', ...totalesPorEdad, totalGeneral])
+  filaTotalConsolidado.font = { bold: true }
+
+  const buffer = await workbook.xlsx.writeBuffer()
+  downloadBlob(new Blob([buffer], { type: 'application/octet-stream' }), filename)
+}
+
+export function exportBarcadillaToPdf(params: ParametrosBarcadilla, filename = 'barcadilla.pdf') {
+  const { finca, fecha, semana, anio, columnas, viajes, consolidado, totalesPorEdad, totalGeneral } = params
+  const doc = new jsPDF({ orientation: 'landscape' })
+  doc.setFontSize(14)
+  doc.text('Control de barcadilla', 14, 15)
+  doc.setFontSize(11)
+  doc.text(`${finca} · ${fecha} · Semana ${semana}/${anio}`, 14, 22)
+
+  const encabezadosEdad = columnas.map((c) => `Edad ${c.edad} (${nombreCinta(c.color)})`)
+
+  autoTable(doc, {
+    startY: 28,
+    head: [['Viaje', 'Hora', 'Lote', 'Garruchero', ...encabezadosEdad, 'Total']],
+    body: viajes.map((v) => [v.viaje, v.hora, v.lote, v.garruchero, ...v.valoresPorEdad, v.total]),
+    foot: [['', '', '', 'TOTAL', ...totalesPorEdad, totalGeneral]],
+    styles: { fontSize: 7 },
+    headStyles: { fillColor: [21, 94, 61] },
+    footStyles: { fillColor: [235, 245, 240], textColor: [21, 94, 61], fontStyle: 'bold' },
+  })
+
+  const siguienteY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 28
+  doc.setFontSize(11)
+  doc.text('Consolidado por lote', 14, siguienteY + 10)
+  autoTable(doc, {
+    startY: siguienteY + 13,
+    head: [['Lote', ...encabezadosEdad, 'Total']],
+    body: consolidado.map((f) => [f.lote, ...f.valoresPorEdad, f.total]),
+    foot: [['TOTAL', ...totalesPorEdad, totalGeneral]],
+    styles: { fontSize: 7 },
+    headStyles: { fillColor: [21, 94, 61] },
+    footStyles: { fillColor: [235, 245, 240], textColor: [21, 94, 61], fontStyle: 'bold' },
+  })
+
+  doc.save(filename)
+}
