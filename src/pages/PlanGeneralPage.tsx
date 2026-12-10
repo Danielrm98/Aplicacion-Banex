@@ -11,7 +11,9 @@ import { flattenItems } from '../lib/aggregations'
 import { getIsoWeek } from '../lib/isoWeek'
 import { fechaLocalHoy } from '../lib/fechaLocal'
 import { posicionFinca } from '../lib/ordenFincas'
+import { domToBlob } from 'modern-screenshot'
 import { usePlanesDia } from '../lib/usePlanesDia'
+import { compartirOdescargarArchivo } from '../lib/compartirArchivo'
 import { leerLibroExcel } from '../lib/importarEscaleraExcel'
 import { procesarLibroPlanDia, guardarImportacionPlanDia, type ResultadoImportacionPlanDia } from '../lib/importarPlanDiaExcel'
 import TabButton from '../components/TabButton'
@@ -663,6 +665,9 @@ function PlanDiarioTab() {
   const escritura = puedeEscribir(perfil)
   const { session } = useAuth()
   const { fincas: todasLasFincas } = useFincas()
+  // Catálogo completo, solo para el selector "+ Agregar finca" — la tabla
+  // en sí muestra únicamente las fincas ya programadas ese día (ver
+  // fincasProgramadas), no todo el catálogo.
   const fincas = useMemo(
     () => [...todasLasFincas].sort((a, b) => posicionFinca(a.nombre) - posicionFinca(b.nombre)),
     [todasLasFincas],
@@ -673,11 +678,23 @@ function PlanDiarioTab() {
   const { planes, loading, error: errorCarga, refetch } = usePlanesDia(fecha)
   const [error, setError] = useState<string | null>(null)
   const [guardando, setGuardando] = useState(false)
+  const [generandoImagen, setGenerandoImagen] = useState(false)
 
   const [columnas, setColumnas] = useState<string[]>([])
   const [celdas, setCeldas] = useState<Record<string, Record<string, string>>>({})
   const [nuevaReferencia, setNuevaReferencia] = useState('')
+  const [nuevaFinca, setNuevaFinca] = useState('')
   const inputRefs = useRef<Map<string, HTMLInputElement>>(new Map())
+  const capturaRef = useRef<HTMLDivElement>(null)
+
+  const fincasProgramadas = useMemo(
+    () => fincas.filter((f) => planes.some((p) => p.finca === f.nombre)),
+    [fincas, planes],
+  )
+  const fincasDisponiblesParaAgregar = useMemo(
+    () => fincas.filter((f) => !fincasProgramadas.includes(f)),
+    [fincas, fincasProgramadas],
+  )
 
   useEffect(() => {
     const cols = new Set<string>()
@@ -715,7 +732,7 @@ function PlanDiarioTab() {
   }
 
   function enfocarCelda(filaIdx: number, colIdx: number) {
-    const finca = fincas[filaIdx]?.nombre
+    const finca = fincasProgramadas[filaIdx]?.nombre
     const referencia = columnas[colIdx]
     if (!finca || !referencia) return
     const input = inputRefs.current.get(claveCelda(finca, referencia))
@@ -751,7 +768,7 @@ function PlanDiarioTab() {
   }
 
   function totalColumnaPallets(referencia: string) {
-    return fincas.reduce((sum, f) => sum + (Number(celdas[f.nombre]?.[referencia]) || 0), 0)
+    return fincasProgramadas.reduce((sum, f) => sum + (Number(celdas[f.nombre]?.[referencia]) || 0), 0)
   }
 
   const totalGeneral = columnas.reduce((sum, ref) => sum + totalColumnaPallets(ref), 0)
@@ -788,22 +805,10 @@ function PlanDiarioTab() {
     setGuardando(true)
     setError(null)
     try {
-      const userId = session.user.id
       const planIdDe = new Map(planes.map((p) => [p.finca, p.id]))
 
-      const inserts = fincas
-        .filter((f) => !planIdDe.has(f.nombre))
-        .filter((f) => columnas.some((ref) => (celdas[f.nombre]?.[ref] ?? '').trim() !== ''))
-        .map((f) => ({ finca: f.nombre, fecha, user_id: userId }))
-
-      if (inserts.length > 0) {
-        const { data, error: insertError } = await supabase.from('planes_dia').insert(inserts).select('id, finca')
-        if (insertError) throw insertError
-        for (const nuevo of data ?? []) planIdDe.set(nuevo.finca, nuevo.id)
-      }
-
       const itemsUpsert: { plan_id: string; referencia: string; pallets_plan: number; cajas_plan: number }[] = []
-      for (const f of fincas) {
+      for (const f of fincasProgramadas) {
         const planId = planIdDe.get(f.nombre)
         if (!planId) continue
         for (const ref of columnas) {
@@ -836,11 +841,66 @@ function PlanDiarioTab() {
     }
   }
 
+  // Agregar/quitar una finca del plan de este día: a diferencia del plan
+  // semanal (donde cualquier finca con una celda llena se crea sola al
+  // guardar), acá la cabecera planes_dia se crea/borra explícitamente, para
+  // que la tabla solo muestre las fincas de verdad programadas ese día.
+  async function agregarFinca(nombreFinca: string) {
+    if (!session?.user.id) return
+    setError(null)
+    const { error } = await supabase.from('planes_dia').insert({ finca: nombreFinca, fecha, user_id: session.user.id })
+    if (error) {
+      setError(error.message)
+      return
+    }
+    setNuevaFinca('')
+    await refetch()
+  }
+
+  async function quitarFinca(nombreFinca: string) {
+    if (!confirm(`¿Quitar "${nombreFinca}" del plan diario de ${fecha}? Se borran también sus referencias de ese día.`)) return
+    const plan = planes.find((p) => p.finca === nombreFinca)
+    if (!plan) return
+    const { error } = await supabase.from('planes_dia').delete().eq('id', plan.id)
+    if (error) {
+      alert(`No se pudo quitar: ${error.message}`)
+      return
+    }
+    await refetch()
+  }
+
+  // Imagen del cuadro (fincas programadas × marcas alineadas) para
+  // compartir — mismo patrón ya usado para compartir el embolse
+  // (RegistroEmbolsePage.tsx): domToBlob sobre el nodo de la tabla, con el
+  // ancho/alto reales (no solo lo visible) para no recortar columnas.
+  async function generarImagenPlan() {
+    if (!capturaRef.current) return
+    setGenerandoImagen(true)
+    try {
+      const { scrollWidth, scrollHeight } = capturaRef.current
+      const blob = await domToBlob(capturaRef.current, {
+        backgroundColor: '#ffffff',
+        scale: 2,
+        width: scrollWidth,
+        height: scrollHeight,
+        style: { width: `${scrollWidth}px`, maxWidth: 'none' },
+      })
+      const nombreArchivo = `plan_diario_${fecha}.png`
+      const file = new File([blob], nombreArchivo, { type: 'image/png' })
+      await compartirOdescargarArchivo(file, { titulo: 'Plan Diario', texto: `Plan Diario - ${fecha}` })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo generar la imagen.')
+    } finally {
+      setGenerandoImagen(false)
+    }
+  }
+
   return (
     <div>
       <p className="mb-6 text-sm text-gray-500">
         Pedido día a día por finca y referencia (complemento del plan semanal, solo para administrador). Edítalo a
-        mano o impórtalo del Excel semanal de "Alineación de Cajas" (abajo).
+        mano o impórtalo del Excel semanal de "Alineación de Cajas" (abajo). La tabla solo muestra las fincas ya
+        programadas para esta fecha.
       </p>
 
       <div className="mb-6 flex flex-wrap items-end gap-3 rounded-xl border border-gray-100 bg-white shadow-sm p-4">
@@ -854,15 +914,24 @@ function PlanDiarioTab() {
           />
         </label>
 
-        {escritura && (
+        <div className="ml-auto flex flex-wrap gap-3">
           <button
-            onClick={guardarTodo}
-            disabled={guardando || loading}
-            className="ml-auto rounded-lg bg-banex-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-banex-700 hover:shadow-md disabled:opacity-50"
+            onClick={generarImagenPlan}
+            disabled={generandoImagen || loading || fincasProgramadas.length === 0}
+            className="rounded-lg border border-banex-200 bg-white px-5 py-2.5 text-sm font-semibold text-banex-700 shadow-sm transition-colors hover:bg-banex-50 disabled:opacity-50"
           >
-            {guardando ? 'Guardando...' : 'Guardar cuadrícula'}
+            {generandoImagen ? 'Generando imagen...' : 'Generar imagen'}
           </button>
-        )}
+          {escritura && (
+            <button
+              onClick={guardarTodo}
+              disabled={guardando || loading}
+              className="rounded-lg bg-banex-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-banex-700 hover:shadow-md disabled:opacity-50"
+            >
+              {guardando ? 'Guardando...' : 'Guardar cuadrícula'}
+            </button>
+          )}
+        </div>
       </div>
 
       {(error || errorCarga) && <p className="mb-4 text-sm text-red-600">{error ?? errorCarga}</p>}
@@ -871,7 +940,8 @@ function PlanDiarioTab() {
         <p className="py-8 text-center text-sm text-gray-500">Cargando...</p>
       ) : (
         <>
-          <div className="mb-8 overflow-x-auto rounded-xl border border-gray-100 bg-white shadow-sm">
+          <div ref={capturaRef} className="mb-4 overflow-x-auto rounded-xl border border-gray-100 bg-white shadow-sm p-2">
+            <p className="px-2 pt-1 pb-2 text-sm font-semibold text-banex-900">Plan Diario — {fecha}</p>
             <table className="w-full border-collapse text-sm">
               <thead>
                 <tr className="border-b border-gray-200 bg-gray-50 text-left text-gray-500">
@@ -901,17 +971,29 @@ function PlanDiarioTab() {
                 </tr>
               </thead>
               <tbody>
-                {columnas.length === 0 ? (
+                {fincasProgramadas.length === 0 ? (
                   <tr>
                     <td colSpan={2} className="py-6 text-center text-sm text-gray-500">
-                      Aún no hay referencias en el plan diario de esta fecha. Agrega una abajo, o importa el Excel.
+                      No hay fincas programadas para esta fecha. Agrega una abajo, o importa el Excel.
                     </td>
                   </tr>
                 ) : (
-                  fincas.map((f, filaIdx) => (
+                  fincasProgramadas.map((f, filaIdx) => (
                     <tr key={f.nombre} className="border-b border-gray-100">
                       <td className="sticky left-0 z-10 bg-white py-1.5 pr-3 pl-4 font-medium text-gray-900">
-                        {f.nombre}
+                        <div className="flex items-center gap-1.5">
+                          <span>{f.nombre}</span>
+                          {escritura && (
+                            <button
+                              type="button"
+                              onClick={() => quitarFinca(f.nombre)}
+                              title="Quitar esta finca del plan diario"
+                              className="text-gray-300 hover:text-red-600"
+                            >
+                              ✕
+                            </button>
+                          )}
+                        </div>
                       </td>
                       {columnas.map((ref, colIdx) => {
                         const cat = catalogoDe(ref)
@@ -965,33 +1047,63 @@ function PlanDiarioTab() {
           </div>
 
           {escritura && (
-            <form onSubmit={agregarColumna} className="mb-8 rounded-xl border border-gray-100 bg-white shadow-sm p-4">
-              <div className="flex flex-wrap items-end gap-3">
+            <div className="mb-8 flex flex-wrap gap-4">
+              <form onSubmit={agregarColumna} className="rounded-xl border border-gray-100 bg-white shadow-sm p-4">
+                <div className="flex flex-wrap items-end gap-3">
+                  <label className="block">
+                    <span className="mb-1 block text-sm font-medium text-gray-700">Agregar referencia a la cuadrícula</span>
+                    <input
+                      type="text"
+                      list="referencias-catalogo-diario"
+                      autoComplete="off"
+                      value={nuevaReferencia}
+                      onChange={(e) => setNuevaReferencia(e.target.value)}
+                      placeholder="Escribe o elige una referencia"
+                      className="w-56 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-900 transition-colors focus:border-banex-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-banex-500/20"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-banex-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-banex-700 hover:shadow-md"
+                  >
+                    Agregar
+                  </button>
+                </div>
+                <datalist id="referencias-catalogo-diario">
+                  {referencias.map((r) => (
+                    <option key={r.marca} value={r.marca} />
+                  ))}
+                </datalist>
+              </form>
+
+              <div className="rounded-xl border border-gray-100 bg-white shadow-sm p-4">
                 <label className="block">
-                  <span className="mb-1 block text-sm font-medium text-gray-700">Agregar referencia a la cuadrícula</span>
-                  <input
-                    type="text"
-                    list="referencias-catalogo-diario"
-                    autoComplete="off"
-                    value={nuevaReferencia}
-                    onChange={(e) => setNuevaReferencia(e.target.value)}
-                    placeholder="Escribe o elige una referencia"
-                    className="w-56 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-900 transition-colors focus:border-banex-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-banex-500/20"
-                  />
+                  <span className="mb-1 block text-sm font-medium text-gray-700">Agregar finca a esta fecha</span>
+                  <div className="flex flex-wrap items-end gap-3">
+                    <select
+                      value={nuevaFinca}
+                      onChange={(e) => setNuevaFinca(e.target.value)}
+                      className="w-56 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-900 transition-colors focus:border-banex-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-banex-500/20"
+                    >
+                      <option value="">Selecciona una finca</option>
+                      {fincasDisponiblesParaAgregar.map((f) => (
+                        <option key={f.nombre} value={f.nombre}>
+                          {f.nombre}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => nuevaFinca && agregarFinca(nuevaFinca)}
+                      disabled={!nuevaFinca}
+                      className="rounded-lg bg-banex-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-banex-700 hover:shadow-md disabled:opacity-50"
+                    >
+                      Agregar
+                    </button>
+                  </div>
                 </label>
-                <button
-                  type="submit"
-                  className="rounded-lg bg-banex-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-banex-700 hover:shadow-md"
-                >
-                  Agregar
-                </button>
               </div>
-              <datalist id="referencias-catalogo-diario">
-                {referencias.map((r) => (
-                  <option key={r.marca} value={r.marca} />
-                ))}
-              </datalist>
-            </form>
+            </div>
           )}
         </>
       )}
