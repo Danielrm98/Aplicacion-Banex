@@ -143,7 +143,7 @@ export async function leerLibroExcel(file: File): Promise<ExcelJS.Workbook> {
   return workbook
 }
 
-function* enLotes<T>(arr: T[], tamano: number): Generator<T[]> {
+export function* enLotes<T>(arr: T[], tamano: number): Generator<T[]> {
   for (let i = 0; i < arr.length; i += tamano) yield arr.slice(i, i + tamano)
 }
 
