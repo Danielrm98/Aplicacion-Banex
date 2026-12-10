@@ -179,9 +179,18 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
     [cuadrillaVisible],
   )
 
+  // Cuadrillas ya creadas hoy (1, 2, 3...) a partir de quién ya se agregó a
+  // cada una, y el próximo número disponible para "+ Nueva cuadrilla".
+  const numerosCuadrilla = useMemo(
+    () => [...new Set(cuadrillaVisible.map((c) => c.numero_cuadrilla))].sort((a, b) => a - b),
+    [cuadrillaVisible],
+  )
+  const siguienteNumeroCuadrilla = (numerosCuadrilla.at(-1) ?? 0) + 1
+
   const loteDe = useMemo(() => new Map(lotes.map((l) => [l.id, l])), [lotes])
 
   const [mostrarCuadrilla, setMostrarCuadrilla] = useState(false)
+  const [numeroCuadrillaSeleccionado, setNumeroCuadrillaSeleccionado] = useState(1)
   const [nombreCuadrilla, setNombreCuadrilla] = useState('')
   const [rolCuadrilla, setRolCuadrilla] = useState<RolCuadrilla>('Garruchero')
   const [guardandoCuadrilla, setGuardandoCuadrilla] = useState(false)
@@ -193,8 +202,12 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
       setErrorCuadrilla('Escribe un nombre.')
       return
     }
-    if (cuadrillaVisible.some((c) => c.nombre.toLowerCase() === nombre.toLowerCase())) {
-      setErrorCuadrilla('Esa persona ya está en la cuadrilla de hoy.')
+    if (
+      cuadrillaVisible.some(
+        (c) => c.numero_cuadrilla === numeroCuadrillaSeleccionado && c.nombre.toLowerCase() === nombre.toLowerCase(),
+      )
+    ) {
+      setErrorCuadrilla(`Esa persona ya está en la Cuadrilla ${numeroCuadrillaSeleccionado}.`)
       return
     }
     setErrorCuadrilla(null)
@@ -204,6 +217,7 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
       user_id: userId,
       finca: finca.nombre,
       fecha,
+      numero_cuadrilla: numeroCuadrillaSeleccionado,
       nombre,
       rol: rolCuadrilla,
     }
@@ -355,7 +369,8 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
       <div className="mb-8 rounded-xl border border-gray-100 bg-white shadow-sm p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-gray-700">
-            Cuadrilla de hoy{cuadrillaVisible.length > 0 ? ` (${cuadrillaVisible.length})` : ''}
+            Cuadrillas de hoy
+            {numerosCuadrilla.length > 0 ? ` (${numerosCuadrilla.length} cuadrilla${numerosCuadrilla.length > 1 ? 's' : ''}, ${cuadrillaVisible.length} persona${cuadrillaVisible.length > 1 ? 's' : ''})` : ''}
           </h3>
           <button
             onClick={() => setMostrarCuadrilla((v) => !v)}
@@ -368,6 +383,21 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
         {mostrarCuadrilla && (
           <div className="mt-4">
             <div className="flex flex-wrap items-end gap-3">
+              <label className="text-sm">
+                <span className="mb-1 block text-gray-600">Cuadrilla</span>
+                <select
+                  value={numeroCuadrillaSeleccionado}
+                  onChange={(e) => setNumeroCuadrillaSeleccionado(Number(e.target.value))}
+                  className={inputClase}
+                >
+                  {numerosCuadrilla.map((n) => (
+                    <option key={n} value={n}>
+                      Cuadrilla {n}
+                    </option>
+                  ))}
+                  <option value={siguienteNumeroCuadrilla}>+ Nueva cuadrilla ({siguienteNumeroCuadrilla})</option>
+                </select>
+              </label>
               <label className="text-sm">
                 <span className="mb-1 block text-gray-600">Nombre</span>
                 <input
@@ -398,23 +428,32 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
             </div>
             {errorCuadrilla && <p className="mt-2 text-sm text-red-600">{errorCuadrilla}</p>}
 
-            {cuadrillaVisible.length > 0 && (
-              <div className="mt-4 flex flex-wrap gap-2">
-                {cuadrillaVisible.map((p) => (
-                  <span
-                    key={p.id}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-700"
-                  >
-                    {p.nombre} <span className="text-gray-400">· {p.rol}</span>
-                    <button onClick={() => quitarPersonaCuadrilla(p)} className="text-gray-300 hover:text-red-600" title="Quitar">
-                      ✕
-                    </button>
-                    {p.pendiente && (
-                      <span className="text-[10px] text-amber-600" title="Pendiente de sincronizar">
-                        ⏳
-                      </span>
-                    )}
-                  </span>
+            {numerosCuadrilla.length > 0 && (
+              <div className="mt-4 space-y-3">
+                {numerosCuadrilla.map((numero) => (
+                  <div key={numero}>
+                    <p className="mb-1 text-xs font-semibold tracking-wide text-gray-500 uppercase">Cuadrilla {numero}</p>
+                    <div className="flex flex-wrap gap-2">
+                      {cuadrillaVisible
+                        .filter((p) => p.numero_cuadrilla === numero)
+                        .map((p) => (
+                          <span
+                            key={p.id}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-700"
+                          >
+                            {p.nombre} <span className="text-gray-400">· {p.rol}</span>
+                            <button onClick={() => quitarPersonaCuadrilla(p)} className="text-gray-300 hover:text-red-600" title="Quitar">
+                              ✕
+                            </button>
+                            {p.pendiente && (
+                              <span className="text-[10px] text-amber-600" title="Pendiente de sincronizar">
+                                ⏳
+                              </span>
+                            )}
+                          </span>
+                        ))}
+                    </div>
+                  </div>
                 ))}
               </div>
             )}

@@ -6,6 +6,7 @@ export interface BarcadillaCuadrilla {
   user_id: string
   finca: string
   fecha: string
+  numero_cuadrilla: number
   nombre: string
   rol: RolCuadrilla
   created_at: string

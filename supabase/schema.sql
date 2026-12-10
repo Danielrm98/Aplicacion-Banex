@@ -1620,15 +1620,18 @@ create policy "Eliminar viajes de barcadilla según rol"
 -- No tiene relación (FK) con barcadilla_viajes.garruchero — ese sigue
 -- siendo texto libre; esta tabla solo alimenta el desplegable con los
 -- nombres ya digitados ese día, para no repetirlos a mano en cada viaje.
+-- numero_cuadrilla: varias fincas trabajan con más de una cuadrilla el
+-- mismo día, numeradas (1, 2, ...) a medida que se van agregando.
 create table public.barcadilla_cuadrilla (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users (id) on delete cascade,
   finca text not null references public.fincas (nombre),
   fecha date not null,
+  numero_cuadrilla integer not null,
   nombre text not null,
   rol text not null check (rol in ('Puyero', 'Garruchero')),
   created_at timestamptz not null default now(),
-  unique (finca, fecha, nombre)
+  unique (finca, fecha, numero_cuadrilla, nombre)
 );
 
 create index barcadilla_cuadrilla_finca_fecha_idx on public.barcadilla_cuadrilla (finca, fecha desc);
