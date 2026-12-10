@@ -21,6 +21,12 @@ function argbDe(colorHex: string): string {
   return `FF${colorHex.replace('#', '').toUpperCase()}`
 }
 
+/** Hex "#rrggbb" al array [r,g,b] (0-255) que esperan los estilos de jsPDF/autoTable. */
+function rgbDeHex(colorHex: string): [number, number, number] {
+  const limpio = colorHex.replace('#', '')
+  return [parseInt(limpio.slice(0, 2), 16), parseInt(limpio.slice(2, 4), 16), parseInt(limpio.slice(4, 6), 16)]
+}
+
 const columns: { header: string; key: keyof FilaProduccion; width?: number }[] = [
   { header: 'Fecha', key: 'fecha', width: 14 },
   { header: 'Semana', key: 'semana', width: 10 },
@@ -912,42 +918,143 @@ export function exportBarcadillaToPdf(params: ParametrosBarcadilla, filename = '
   const doc = new jsPDF({ orientation: 'landscape' })
   const encabezadosEdad = columnas.map((c) => `Edad ${c.edad} (${nombreCinta(c.color)})`)
 
+  // Geometría de la hoja (A4 horizontal, ~297×210mm) — dos columnas, igual
+  // al formato BANASAN en papel: izquierda = datos del día, derecha = la
+  // franja alta y angosta de "Muestreo grado y peso".
+  const colIzqX = 10
+  const colIzqAncho = 176
+  const colDerX = 190
+  const margenDer = 10
+
   // --- Una página por cuadrilla, igual al formato en papel (una hoja = una cuadrilla) ---
-  const grupos = gruposPorCuadrilla.length > 0 ? gruposPorCuadrilla : [{ etiqueta: 'Sin cuadrilla asignada', viajes: [], totalesPorEdad: columnas.map(() => 0), totalGeneral: 0, totalRecusados: 0 }]
+  const grupos: typeof gruposPorCuadrilla =
+    gruposPorCuadrilla.length > 0
+      ? gruposPorCuadrilla
+      : [{ etiqueta: 'Sin cuadrilla asignada', viajes: [], totalesPorEdad: columnas.map(() => 0), totalGeneral: 0, totalRecusados: 0 }]
+
   grupos.forEach((grupo, iGrupo) => {
     if (iGrupo > 0) doc.addPage()
-    doc.setFontSize(14)
-    doc.text('Control de barcadilla', 14, 15)
-    doc.setFontSize(11)
-    doc.text(`${finca} · ${fecha} · Semana ${semana}/${anio}`, 14, 22)
-    doc.text(grupo.etiqueta, 14, 28)
 
+    // Barra de título, igual al encabezado del formato.
+    doc.setDrawColor(0)
+    doc.rect(colIzqX, 10, 287 - colIzqX, 10)
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(9)
+    doc.text('BANASAN', colIzqX + 3, 16.5)
+    doc.setFontSize(13)
+    doc.text('CONTROL DE BARCADILLA', 148.5, 16.5, { align: 'center' })
+    doc.setFont('helvetica', 'normal')
+
+    // Finca / Fecha / Semana / Cuadrilla, como casillas del formato.
     autoTable(doc, {
-      startY: 33,
-      head: [['Viaje', 'Hora', 'Lote', 'Garruchero', ...encabezadosEdad, 'Total', 'Recusados', 'Defectos']],
-      body: grupo.viajes.map((v) => [v.viaje, v.hora, v.lote, v.garruchero, ...v.valoresPorEdad, v.total, v.recusados || '', v.detalleRecusados]),
-      foot: [['', '', '', 'TOTAL', ...grupo.totalesPorEdad, grupo.totalGeneral, grupo.totalRecusados, '']],
+      startY: 20,
+      margin: { left: colIzqX, right: 297 - 65 },
+      theme: 'grid',
+      styles: { fontSize: 8, cellPadding: 1.5 },
+      body: [
+        ['FINCA', finca],
+        ['FECHA', fecha],
+        ['SEMANA', `${semana}/${anio}`],
+        ['CUADRILLA', grupo.etiqueta],
+      ],
+      columnStyles: { 0: { fontStyle: 'bold', fillColor: [240, 240, 240] } },
+    })
+
+    // Inventario de fruta: la cinta/edad que se está cosechando esta semana
+    // (lo único de ese recuadro que sí tenemos registrado); grado queda en
+    // blanco porque eso se mide aparte (Perfil de racimo/Evaluación de banda).
+    doc.rect(65, 20, 121, 28)
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(8)
+    doc.text('INVENTARIO DE FRUTA', 65 + 3, 24)
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(6.5)
+    doc.text('Identificación de corte: ______________', 65 + 3, 29)
+    doc.text('N° de embarque: ______________', 132, 29)
+    autoTable(doc, {
+      startY: 31,
+      margin: { left: 65, right: 297 - 186 },
+      theme: 'grid',
+      styles: { fontSize: 6.5, cellPadding: 0.8, halign: 'center' },
+      head: [['Color cinta', 'Edad', 'Grado']],
+      body: columnas.map((c) => [nombreCinta(c.color), String(c.edad), '']),
+      headStyles: { fillColor: [21, 94, 61] },
+    })
+
+    // Muestreo grado y peso: franja angosta a la derecha, igual al papel —
+    // en blanco, porque esos datos se registran en otra pantalla, no aquí.
+    const filasMuestreo = Array.from({ length: 42 }, (_, i) => [String(i + 1), '', '', '', '', '', ''])
+    autoTable(doc, {
+      startY: 20,
+      margin: { left: colDerX, right: margenDer },
+      theme: 'grid',
+      styles: { fontSize: 6, cellPadding: 0.7, halign: 'center' },
+      head: [['No.', 'Lote', 'Edad cinta', 'Falsa+', 'Manos racimo', 'Grado sub-basal', 'Peso racimo']],
+      body: filasMuestreo,
+      headStyles: { fillColor: [21, 94, 61], fontSize: 6 },
+    })
+
+    // Tabla principal: Viaje/Hora/Lote/Garruchero, "Detalle cintas" (una
+    // columna por edad, coloreada con su cinta) y "Racimos rechazados"
+    // (cantidad + defectos), igual a las columnas del papel.
+    autoTable(doc, {
+      startY: 50,
+      margin: { left: colIzqX, right: 297 - (colIzqX + colIzqAncho) },
       styles: { fontSize: 7 },
       headStyles: { fillColor: [21, 94, 61] },
       footStyles: { fillColor: [235, 245, 240], textColor: [21, 94, 61], fontStyle: 'bold' },
+      head: [
+        [
+          { content: 'Viaje', rowSpan: 2 },
+          { content: 'Hora', rowSpan: 2 },
+          { content: 'Lote', rowSpan: 2 },
+          { content: 'Garruchero', rowSpan: 2 },
+          { content: 'Detalle cintas', colSpan: columnas.length, styles: { halign: 'center' } },
+          { content: 'Total racimos', rowSpan: 2 },
+          { content: 'Racimos rechazados', colSpan: 2, styles: { halign: 'center' } },
+        ],
+        [
+          ...columnas.map((c) => ({
+            content: String(c.edad),
+            styles: { fillColor: rgbDeHex(ESTILO_CINTA[c.color].bg), textColor: rgbDeHex(ESTILO_CINTA[c.color].texto) },
+          })),
+          'Cantidad',
+          'Defectos',
+        ],
+      ],
+      body: grupo.viajes.map((v) => [v.viaje, v.hora, v.lote, v.garruchero, ...v.valoresPorEdad, v.total, v.recusados || '', v.detalleRecusados]),
+      foot: [['', '', '', 'TOTAL', ...grupo.totalesPorEdad, grupo.totalGeneral, grupo.totalRecusados, '']],
     })
 
-    const siguienteY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 33
-    doc.setFontSize(10)
-    doc.text('Razones de rechazo de racimos', 14, siguienteY + 10)
+    let siguienteY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 50
+    siguienteY += 4
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(8)
+    doc.text('RAZONES DE RECHAZO DE RACIMOS', colIzqX, siguienteY)
+    doc.setFont('helvetica', 'normal')
     const col1 = RAZONES_RECHAZO.slice(0, 6)
     const col2 = RAZONES_RECHAZO.slice(6, 12)
     const col3 = RAZONES_RECHAZO.slice(12, 18)
     autoTable(doc, {
-      startY: siguienteY + 13,
+      startY: siguienteY + 2,
+      margin: { left: colIzqX, right: 297 - (colIzqX + colIzqAncho) },
+      theme: 'grid',
+      styles: { fontSize: 6.5, cellPadding: 1 },
       body: col1.map((r, i) => [
         `(${r.codigo}) ${r.descripcion}`,
         `(${col2[i].codigo}) ${col2[i].descripcion}`,
         `(${col3[i].codigo}) ${col3[i].descripcion}`,
       ]),
-      styles: { fontSize: 7 },
-      theme: 'plain',
     })
+
+    siguienteY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? siguienteY
+    siguienteY += 8
+    doc.setFontSize(8)
+    doc.setFont('helvetica', 'bold')
+    doc.text('RESPONSABLE FINCA', colIzqX, siguienteY)
+    doc.setFont('helvetica', 'normal')
+    doc.text('Nombre: ___________________________________', colIzqX, siguienteY + 6)
+    doc.text('Cargo: ___________________________________', colIzqX, siguienteY + 12)
   })
 
   // --- Resúmenes del día completo (todas las cuadrillas juntas) ---
