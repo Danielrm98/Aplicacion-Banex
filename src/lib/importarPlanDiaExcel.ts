@@ -46,11 +46,14 @@ function claveMarca(texto: string): string {
   return normalizar(texto).replace(/[^A-Z0-9]/g, '')
 }
 
-// Recorta el sufijo "X 55"/"x 54" (cajas por pallet, solo para que se lea
-// mejor en el Excel) y deja el código de marca tal cual lo tiene el
-// catálogo — ej. "AS17X6PBRA X 55" -> "AS17X6PBRA".
-function marcaSinSufijo(texto: string): string {
-  return texto.trim().replace(/\s+[xX]\s*\d+(?:[.,]\d+)?\s*$/, '').trim()
+// Recorta un sufijo final de "cuántas cajas trae el pallet" — "X 55"/"x 54"
+// como lo escribe el Excel, o "V1"/"V2" como lo escribe a veces el propio
+// catálogo (misma idea, otra convención) — para quedarse con el código
+// base de la marca. Se aplica a los DOS lados al comparar (ver
+// `mapaReferencias` más abajo): ni el Excel ni el catálogo tienen por qué
+// usar el mismo sufijo para la misma marca.
+function marcaBase(texto: string): string {
+  return texto.trim().replace(/\s+(?:[xX]\s*\d+(?:[.,]\d+)?|[vV]\d+)\s*$/, '').trim()
 }
 
 function valorTexto(v: ExcelJS.CellValue): string {
@@ -221,7 +224,7 @@ function intentarHoja(
       // en cuántas cajas trae el pallet) — primero se intenta calzar el
       // texto tal cual viene en el Excel, y solo si no existe así se
       // recorta el sufijo e intenta con el código base.
-      const referencia = mapaReferencias.get(claveMarca(textoOriginal)) ?? mapaReferencias.get(claveMarca(marcaSinSufijo(textoOriginal))) ?? null
+      const referencia = mapaReferencias.get(claveMarca(textoOriginal)) ?? mapaReferencias.get(claveMarca(marcaBase(textoOriginal))) ?? null
       if (!referencia) columnasOmitidas.add(textoOriginal)
       columnasMarca.push({ col, referencia, textoOriginal })
     }
@@ -262,7 +265,7 @@ function intentarHoja(
       const textoOriginal = valorTexto(sheet.getCell(filaMarcas, col).value).trim()
       if (!textoOriginal || normalizar(textoOriginal).startsWith('TOTAL ')) break
       const referencia =
-        mapaReferencias.get(claveMarca(textoOriginal)) ?? mapaReferencias.get(claveMarca(marcaSinSufijo(textoOriginal))) ?? null
+        mapaReferencias.get(claveMarca(textoOriginal)) ?? mapaReferencias.get(claveMarca(marcaBase(textoOriginal))) ?? null
       if (!referencia) columnasOmitidas.add(textoOriginal)
       columnasMarcaResumen.push({ col, referencia })
     }
@@ -309,7 +312,15 @@ function intentarHoja(
 export function procesarLibroPlanDia(workbook: ExcelJS.Workbook, fincasValidas: string[], referenciasValidas: Referencia[]): ResultadoImportacionPlanDia {
   const mapaFincas = new Map(fincasValidas.map((f) => [normalizar(f), f]))
   const aliasNormalizado = new Map(Object.entries(ALIAS_FINCA).map(([k, v]) => [normalizar(k), v]))
-  const mapaReferencias = new Map(referenciasValidas.map((r) => [claveMarca(r.marca), r]))
+  // Se registra cada marca del catálogo tanto por su texto literal como por
+  // su código base (sin el "X 55"/"V1" que a veces trae el propio
+  // catálogo) — así calza sin importar qué convención de sufijo use cada
+  // lado para la misma marca.
+  const mapaReferencias = new Map<string, Referencia>()
+  for (const r of referenciasValidas) {
+    mapaReferencias.set(claveMarca(r.marca), r)
+    mapaReferencias.set(claveMarca(marcaBase(r.marca)), r)
+  }
 
   for (const sheet of workbook.worksheets) {
     const resultado = intentarHoja(sheet, mapaFincas, aliasNormalizado, mapaReferencias)
