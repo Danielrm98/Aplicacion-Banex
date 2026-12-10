@@ -79,7 +79,7 @@ export async function listarPendientesDetalle(): Promise<ItemPendienteDetalle[]>
   const barcadilla = (await leerColaBarcadilla()).map((v) => ({
     tipo: 'barcadilla' as const,
     id: v.clave,
-    descripcion: `Control de barcadilla — lote ${v.payload.lote_id} — ${v.payload.fecha}${v.payload.hora ? ` ${v.payload.hora.slice(0, 5)}` : ''}`,
+    descripcion: `Control de barcadilla — lote ${v.payload.viaje.lote_id} — ${v.payload.viaje.fecha}${v.payload.viaje.hora ? ` ${v.payload.viaje.hora.slice(0, 5)}` : ''}`,
     intentos: v.intentos,
     ultimoError: v.ultimoError,
   }))

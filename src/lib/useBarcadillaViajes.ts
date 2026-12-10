@@ -18,7 +18,12 @@ export function useBarcadillaViajes(loteIds: string[], fecha: string) {
       return
     }
     setLoading(true)
-    const { data, error } = await supabase.from('barcadilla_viajes').select('*').in('lote_id', loteIds).eq('fecha', fecha).order('hora')
+    const { data, error } = await supabase
+      .from('barcadilla_viajes')
+      .select('*, recusados:barcadilla_viaje_recusados(codigo, cantidad)')
+      .in('lote_id', loteIds)
+      .eq('fecha', fecha)
+      .order('hora')
     if (error) {
       setError(error.message)
     } else {

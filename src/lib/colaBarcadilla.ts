@@ -2,11 +2,11 @@ import { supabase } from './supabaseClient'
 import { conLimite } from './promesaConLimite'
 import { esErrorDeRed, LIMITE_ENVIO_MS } from './colaRegistros'
 import { ALMACEN_BARCADILLA_PENDIENTES, EVENTO_COLA_CAMBIO, conAlmacen } from './bdOffline'
-import type { BarcadillaViajeInput } from '../types/barcadillaViaje'
+import type { BarcadillaViajeConRecusados } from '../types/barcadillaViaje'
 
 export interface ViajeBarcadillaPendiente {
-  clave: string // = payload.id, generado en el cliente al crear el viaje
-  payload: BarcadillaViajeInput
+  clave: string // = payload.viaje.id, generado en el cliente al crear el viaje
+  payload: BarcadillaViajeConRecusados
   creadoEn: string
   intentos: number
   ultimoError: string | null
@@ -15,9 +15,9 @@ export interface ViajeBarcadillaPendiente {
 /** El id ya lo generó el cliente al crear el viaje (no una clave natural
  * como en repiques) — así un reintento siempre actualiza la misma fila,
  * nunca duplica un viaje. */
-export async function agregarViajeACola(payload: BarcadillaViajeInput): Promise<void> {
+export async function agregarViajeACola(payload: BarcadillaViajeConRecusados): Promise<void> {
   const pendiente: ViajeBarcadillaPendiente = {
-    clave: payload.id,
+    clave: payload.viaje.id,
     payload,
     creadoEn: new Date().toISOString(),
     intentos: 0,
@@ -36,9 +36,13 @@ export async function leerColaBarcadilla(): Promise<ViajeBarcadillaPendiente[]> 
   }
 }
 
-export async function enviarViaje(payload: BarcadillaViajeInput): Promise<void> {
-  const { error } = await supabase.from('barcadilla_viajes').upsert(payload, { onConflict: 'id' })
+export async function enviarViaje(payload: BarcadillaViajeConRecusados): Promise<void> {
+  const { error } = await supabase.from('barcadilla_viajes').upsert(payload.viaje, { onConflict: 'id' })
   if (error) throw error
+  if (payload.recusados.length > 0) {
+    const { error: errorRecusados } = await supabase.from('barcadilla_viaje_recusados').upsert(payload.recusados, { onConflict: 'id' })
+    if (errorRecusados) throw errorRecusados
+  }
 }
 
 /** Quita un viaje ya guardado en el servidor (no uno todavía pendiente en la cola). */

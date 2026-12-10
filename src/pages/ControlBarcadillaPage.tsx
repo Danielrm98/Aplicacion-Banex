@@ -16,7 +16,15 @@ import { useBarcadillaViajes } from '../lib/useBarcadillaViajes'
 import { agregarCuadrillaACola, enviarCuadrilla, eliminarCuadrilla, descartarCuadrillaPendiente } from '../lib/colaBarcadillaCuadrilla'
 import { useBarcadillaCuadrillaPendientes } from '../lib/useBarcadillaCuadrillaPendientes'
 import { useBarcadillaCuadrilla } from '../lib/useBarcadillaCuadrilla'
-import { EDADES_BARCADILLA, type BarcadillaViaje, type BarcadillaViajeInput, type EdadBarcadilla } from '../types/barcadillaViaje'
+import {
+  EDADES_BARCADILLA,
+  RAZONES_RECHAZO,
+  type BarcadillaViaje,
+  type BarcadillaViajeInput,
+  type BarcadillaViajeConRecusados,
+  type BarcadillaRecusadoDetalle,
+  type EdadBarcadilla,
+} from '../types/barcadillaViaje'
 import { ROLES_CUADRILLA, type BarcadillaCuadrilla, type BarcadillaCuadrillaInput, type RolCuadrilla } from '../types/barcadillaCuadrilla'
 import {
   exportBarcadillaToExcel,
@@ -24,6 +32,8 @@ import {
   type ColumnaEdadExport,
   type FilaViajeExport,
   type FilaConsolidadoLoteExport,
+  type ColumnaRecusadoExport,
+  type FilaConsolidadoRecusadoExport,
 } from '../lib/exportUtils'
 import TabButton from '../components/TabButton'
 import type { Finca } from '../types/finca'
@@ -189,14 +199,20 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
   )
 
   const viajesPendientesDeHoy = useMemo(
-    () => pendientes.filter((p) => p.payload.fecha === fecha && loteIds.includes(p.payload.lote_id)),
+    () => pendientes.filter((p) => p.payload.viaje.fecha === fecha && loteIds.includes(p.payload.viaje.lote_id)),
     [pendientes, fecha, loteIds],
   )
 
   const viajesVisibles: ViajeMostrado[] = useMemo(() => {
     const porId = new Map<string, ViajeMostrado>()
     for (const v of viajes) porId.set(v.id, v)
-    for (const p of viajesPendientesDeHoy) porId.set(p.payload.id, { ...p.payload, created_at: p.creadoEn, pendiente: true })
+    for (const p of viajesPendientesDeHoy)
+      porId.set(p.payload.viaje.id, {
+        ...p.payload.viaje,
+        created_at: p.creadoEn,
+        pendiente: true,
+        recusados: p.payload.recusados.map(({ codigo, cantidad }) => ({ codigo, cantidad })),
+      })
     return [...porId.values()].sort((a, b) => (a.hora ?? '99:99').localeCompare(b.hora ?? '99:99') || a.created_at.localeCompare(b.created_at))
   }, [viajes, viajesPendientesDeHoy])
 
@@ -307,6 +323,25 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
   const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const [codigoRecusado, setCodigoRecusado] = useState<string>(RAZONES_RECHAZO[0].codigo)
+  const [cantidadRecusado, setCantidadRecusado] = useState('')
+  const [recusadosForm, setRecusadosForm] = useState<BarcadillaRecusadoDetalle[]>([])
+
+  function agregarRecusadoForm() {
+    const cantidad = Math.round(Number(cantidadRecusado))
+    if (!cantidad || cantidad <= 0) return
+    setRecusadosForm((prev) => {
+      const existente = prev.find((r) => r.codigo === codigoRecusado)
+      if (existente) return prev.map((r) => (r.codigo === codigoRecusado ? { ...r, cantidad: r.cantidad + cantidad } : r))
+      return [...prev, { codigo: codigoRecusado, cantidad }]
+    })
+    setCantidadRecusado('')
+  }
+
+  function quitarRecusadoForm(codigo: string) {
+    setRecusadosForm((prev) => prev.filter((r) => r.codigo !== codigo))
+  }
+
   // Si no hay ninguna cuadrilla seleccionada todavía (o la que estaba ya no
   // existe), se usa la primera disponible — y al cambiar de cuadrilla se
   // limpia el garruchero elegido, porque puede que ya no pertenezca a la
@@ -352,8 +387,9 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
 
     setError(null)
     setGuardando(true)
-    const payload: BarcadillaViajeInput = {
-      id: crypto.randomUUID(),
+    const viajeId = crypto.randomUUID()
+    const viaje: BarcadillaViajeInput = {
+      id: viajeId,
       lote_id: loteSeleccionado,
       user_id: userId,
       fecha,
@@ -368,6 +404,10 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
       racimos_edad_10: Number(valores[10]) || 0,
       racimos_edad_11: Number(valores[11]) || 0,
       racimos_edad_12: Number(valores[12]) || 0,
+    }
+    const payload: BarcadillaViajeConRecusados = {
+      viaje,
+      recusados: recusadosForm.map((r) => ({ id: crypto.randomUUID(), viaje_id: viajeId, codigo: r.codigo, cantidad: r.cantidad })),
     }
 
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -393,6 +433,7 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
     setHoraM(actual.m)
     setHoraAmPm(actual.ampm)
     setValores(vacio)
+    setRecusadosForm([])
     setGuardando(false)
   }
 
@@ -431,6 +472,38 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
   const totalesPorEdad = EDADES_BARCADILLA.map((_, i) => consolidado.reduce((s, f) => s + f.valoresPorEdad[i], 0))
   const totalGeneral = totalesPorEdad.reduce((s, x) => s + x, 0)
 
+  function recusadosDeViaje(v: ViajeMostrado): number {
+    return (v.recusados ?? []).reduce((s, r) => s + r.cantidad, 0)
+  }
+
+  // Solo los códigos de defecto que realmente aparecieron hoy (de los 18 del
+  // catálogo), en el mismo orden del catálogo.
+  const codigosRecusadosDelDia = useMemo(() => {
+    const presentes = new Set<string>()
+    for (const v of viajesVisibles) for (const r of v.recusados ?? []) if (r.cantidad > 0) presentes.add(r.codigo)
+    return RAZONES_RECHAZO.filter((r) => presentes.has(r.codigo))
+  }, [viajesVisibles])
+
+  const consolidadoRecusados = useMemo(() => {
+    const porLote = new Map<string, Map<string, number>>()
+    for (const v of viajesVisibles) {
+      if (!v.recusados || v.recusados.length === 0) continue
+      const actual = porLote.get(v.lote_id) ?? new Map<string, number>()
+      for (const r of v.recusados) actual.set(r.codigo, (actual.get(r.codigo) ?? 0) + r.cantidad)
+      porLote.set(v.lote_id, actual)
+    }
+    return lotes
+      .filter((l) => porLote.has(l.id))
+      .map((l) => {
+        const porCodigo = porLote.get(l.id)!
+        const valoresPorCodigo = codigosRecusadosDelDia.map((c) => porCodigo.get(c.codigo) ?? 0)
+        return { lote: l.nombre, valoresPorCodigo, total: valoresPorCodigo.reduce((s, x) => s + x, 0) }
+      })
+  }, [viajesVisibles, lotes, codigosRecusadosDelDia])
+
+  const totalesPorCodigoRecusado = codigosRecusadosDelDia.map((_, i) => consolidadoRecusados.reduce((s, f) => s + f.valoresPorCodigo[i], 0))
+  const totalGeneralRecusados = totalesPorCodigoRecusado.reduce((s, x) => s + x, 0)
+
   // Racimos y viajes que lleva cada cuadrilla hoy — los viajes sin cuadrilla
   // asignada (días sin cuadrillas armadas, o de antes de este cambio) se
   // agrupan aparte, no se pierden.
@@ -467,10 +540,20 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
       garruchero: v.garruchero || '—',
       valoresPorEdad: EDADES_BARCADILLA.map((edad) => v[`racimos_edad_${edad}` as const]),
       total: EDADES_BARCADILLA.reduce((s, edad) => s + v[`racimos_edad_${edad}` as const], 0),
+      recusados: recusadosDeViaje(v),
     }))
     const consolidadoExport: FilaConsolidadoLoteExport[] = consolidado.map((f) => ({
       lote: f.lote,
       valoresPorEdad: f.valoresPorEdad,
+      total: f.total,
+    }))
+    const codigosRecusadosExport: ColumnaRecusadoExport[] = codigosRecusadosDelDia.map((c) => ({
+      codigo: c.codigo,
+      descripcion: c.descripcion,
+    }))
+    const consolidadoRecusadosExport: FilaConsolidadoRecusadoExport[] = consolidadoRecusados.map((f) => ({
+      lote: f.lote,
+      valoresPorCodigo: f.valoresPorCodigo,
       total: f.total,
     }))
     return {
@@ -483,6 +566,10 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
       consolidado: consolidadoExport,
       totalesPorEdad,
       totalGeneral,
+      codigosRecusados: codigosRecusadosExport,
+      consolidadoRecusados: consolidadoRecusadosExport,
+      totalesPorCodigoRecusado,
+      totalGeneralRecusados,
     }
   }
 
@@ -775,6 +862,54 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
           })}
         </div>
 
+        <div className="mt-4 rounded-lg border border-gray-100 bg-gray-50/60 p-3">
+          <span className="mb-2 block text-sm font-medium text-gray-600">Racimos recusados (opcional)</span>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="text-sm">
+              <span className="mb-1 block text-gray-600">Defecto</span>
+              <select value={codigoRecusado} onChange={(e) => setCodigoRecusado(e.target.value)} className={`${inputClase} min-w-[220px]`}>
+                {RAZONES_RECHAZO.map((r) => (
+                  <option key={r.codigo} value={r.codigo}>
+                    ({r.codigo}) {r.descripcion}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-sm">
+              <span className="mb-1 block text-gray-600">Cantidad</span>
+              <input
+                type="number"
+                min={0}
+                value={cantidadRecusado}
+                onChange={(e) => setCantidadRecusado(e.target.value)}
+                className={`${inputClase} w-24 text-center`}
+              />
+            </label>
+            <button
+              type="button"
+              onClick={agregarRecusadoForm}
+              className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 shadow-sm hover:border-banex-300 hover:bg-banex-50 hover:text-banex-700"
+            >
+              + Agregar
+            </button>
+          </div>
+          {recusadosForm.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {recusadosForm.map((r) => (
+                <span
+                  key={r.codigo}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-3 py-1 text-xs font-medium text-red-700"
+                >
+                  {r.codigo} × {r.cantidad}
+                  <button onClick={() => quitarRecusadoForm(r.codigo)} className="text-red-400 hover:text-red-700" title="Quitar">
+                    ✕
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+
         {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
 
         <button
@@ -800,19 +935,22 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
                 </th>
               ))}
               <th className="px-2 py-2 font-semibold text-banex-800">Total</th>
+              <th className="px-2 py-2 font-medium text-red-700">Recusados</th>
               <th className="px-2 py-2"></th>
             </tr>
           </thead>
           <tbody>
             {viajesVisibles.length === 0 ? (
               <tr>
-                <td colSpan={EDADES_BARCADILLA.length + 5} className="py-6 text-center text-sm text-gray-500">
+                <td colSpan={EDADES_BARCADILLA.length + 6} className="py-6 text-center text-sm text-gray-500">
                   Todavía no hay viajes registrados para esta fecha.
                 </td>
               </tr>
             ) : (
               viajesVisibles.map((v, i) => {
                 const total = EDADES_BARCADILLA.reduce((s, edad) => s + v[`racimos_edad_${edad}` as const], 0)
+                const totalRecusados = recusadosDeViaje(v)
+                const tituloRecusados = (v.recusados ?? []).map((r) => `${r.codigo}: ${r.cantidad}`).join(', ')
                 return (
                   <tr key={v.id} className="border-b border-gray-100 text-center">
                     <td className="px-2 py-1.5 text-left text-gray-500">{i + 1}</td>
@@ -825,6 +963,9 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
                       </td>
                     ))}
                     <td className="px-2 py-1.5 font-semibold text-banex-800">{total.toLocaleString('es')}</td>
+                    <td className="px-2 py-1.5 text-red-700" title={tituloRecusados || undefined}>
+                      {totalRecusados > 0 ? totalRecusados.toLocaleString('es') : ''}
+                    </td>
                     <td className="px-2 py-1.5">
                       <button onClick={() => quitarViaje(v)} className="text-gray-300 hover:text-red-600" title="Quitar viaje">
                         ✕
@@ -892,6 +1033,51 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
             </tfoot>
           )}
         </table>
+      </div>
+
+      <div className="mt-6 overflow-x-auto rounded-xl border border-gray-100 bg-white shadow-sm">
+        <h3 className="px-4 pt-3 text-sm font-semibold text-gray-700">Racimos recusados del día — lote por defecto</h3>
+        {codigosRecusadosDelDia.length === 0 ? (
+          <p className="px-4 py-6 text-center text-sm text-gray-500">Sin racimos recusados registrados hoy.</p>
+        ) : (
+          <table className="w-full min-w-[700px] border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-gray-200 bg-gray-50 text-center text-gray-600">
+                <th className="px-3 py-2 text-left font-medium">Lote</th>
+                {codigosRecusadosDelDia.map((c) => (
+                  <th key={c.codigo} className="px-2 py-2 font-medium" title={c.descripcion}>
+                    {c.codigo}
+                  </th>
+                ))}
+                <th className="px-2 py-2 font-semibold text-red-700">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {consolidadoRecusados.map((f) => (
+                <tr key={f.lote} className="border-b border-gray-100 text-center">
+                  <td className="px-3 py-1.5 text-left font-medium text-gray-900">{f.lote}</td>
+                  {f.valoresPorCodigo.map((v, i) => (
+                    <td key={i} className="px-2 py-1.5">
+                      {v || ''}
+                    </td>
+                  ))}
+                  <td className="px-2 py-1.5 font-semibold text-red-700">{f.total.toLocaleString('es')}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="border-t-2 border-red-100 bg-red-50/50 text-center font-semibold text-red-700">
+                <td className="px-3 py-1.5 text-left">TOTALES</td>
+                {totalesPorCodigoRecusado.map((v, i) => (
+                  <td key={i} className="px-2 py-1.5">
+                    {v.toLocaleString('es')}
+                  </td>
+                ))}
+                <td className="px-2 py-1.5">{totalGeneralRecusados.toLocaleString('es')}</td>
+              </tr>
+            </tfoot>
+          </table>
+        )}
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
