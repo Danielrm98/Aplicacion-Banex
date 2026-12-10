@@ -13,7 +13,11 @@ import { esErrorDeRed, LIMITE_ENVIO_MS } from '../lib/colaRegistros'
 import { agregarViajeACola, enviarViaje, eliminarViaje, descartarViajePendiente } from '../lib/colaBarcadilla'
 import { useBarcadillaPendientes } from '../lib/useBarcadillaPendientes'
 import { useBarcadillaViajes } from '../lib/useBarcadillaViajes'
+import { agregarCuadrillaACola, enviarCuadrilla, eliminarCuadrilla, descartarCuadrillaPendiente } from '../lib/colaBarcadillaCuadrilla'
+import { useBarcadillaCuadrillaPendientes } from '../lib/useBarcadillaCuadrillaPendientes'
+import { useBarcadillaCuadrilla } from '../lib/useBarcadillaCuadrilla'
 import { EDADES_BARCADILLA, type BarcadillaViaje, type BarcadillaViajeInput, type EdadBarcadilla } from '../types/barcadillaViaje'
+import { ROLES_CUADRILLA, type BarcadillaCuadrilla, type BarcadillaCuadrillaInput, type RolCuadrilla } from '../types/barcadillaCuadrilla'
 import type { Finca } from '../types/finca'
 import type { Lote } from '../types/lote'
 
@@ -132,6 +136,9 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
   const loteIds = useMemo(() => lotes.map((l) => l.id), [lotes])
   const { viajes, loading, refetch } = useBarcadillaViajes(loteIds, fecha)
   const { pendientes, cargado: pendientesCargados, recargar: recargarPendientes } = useBarcadillaPendientes()
+  const { cuadrilla, loading: loadingCuadrilla, refetch: refetchCuadrilla } = useBarcadillaCuadrilla(finca.nombre, fecha)
+  const { pendientes: pendientesCuadrilla, cargado: pendientesCuadrillaCargados, recargar: recargarPendientesCuadrilla } =
+    useBarcadillaCuadrillaPendientes()
 
   const columnas: ColumnaEdad[] = useMemo(
     () =>
@@ -154,7 +161,86 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
     return [...porId.values()].sort((a, b) => (a.hora ?? '99:99').localeCompare(b.hora ?? '99:99') || a.created_at.localeCompare(b.created_at))
   }, [viajes, viajesPendientesDeHoy])
 
+  const cuadrillaPendienteDeHoy = useMemo(
+    () => pendientesCuadrilla.filter((p) => p.payload.finca === finca.nombre && p.payload.fecha === fecha),
+    [pendientesCuadrilla, finca.nombre, fecha],
+  )
+
+  type PersonaMostrada = BarcadillaCuadrilla & { pendiente?: boolean }
+  const cuadrillaVisible: PersonaMostrada[] = useMemo(() => {
+    const porId = new Map<string, PersonaMostrada>()
+    for (const c of cuadrilla) porId.set(c.id, c)
+    for (const p of cuadrillaPendienteDeHoy) porId.set(p.payload.id, { ...p.payload, created_at: p.creadoEn, pendiente: true })
+    return [...porId.values()].sort((a, b) => a.created_at.localeCompare(b.created_at))
+  }, [cuadrilla, cuadrillaPendienteDeHoy])
+
+  const garrucherosDisponibles = useMemo(
+    () => [...new Set(cuadrillaVisible.filter((c) => c.rol === 'Garruchero').map((c) => c.nombre))],
+    [cuadrillaVisible],
+  )
+
   const loteDe = useMemo(() => new Map(lotes.map((l) => [l.id, l])), [lotes])
+
+  const [mostrarCuadrilla, setMostrarCuadrilla] = useState(false)
+  const [nombreCuadrilla, setNombreCuadrilla] = useState('')
+  const [rolCuadrilla, setRolCuadrilla] = useState<RolCuadrilla>('Garruchero')
+  const [guardandoCuadrilla, setGuardandoCuadrilla] = useState(false)
+  const [errorCuadrilla, setErrorCuadrilla] = useState<string | null>(null)
+
+  async function agregarPersonaCuadrilla() {
+    const nombre = nombreCuadrilla.trim()
+    if (!nombre) {
+      setErrorCuadrilla('Escribe un nombre.')
+      return
+    }
+    if (cuadrillaVisible.some((c) => c.nombre.toLowerCase() === nombre.toLowerCase())) {
+      setErrorCuadrilla('Esa persona ya está en la cuadrilla de hoy.')
+      return
+    }
+    setErrorCuadrilla(null)
+    setGuardandoCuadrilla(true)
+    const payload: BarcadillaCuadrillaInput = {
+      id: crypto.randomUUID(),
+      user_id: userId,
+      finca: finca.nombre,
+      fecha,
+      nombre,
+      rol: rolCuadrilla,
+    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      await agregarCuadrillaACola(payload)
+    } else {
+      try {
+        await conLimite(enviarCuadrilla(payload), LIMITE_ENVIO_MS)
+      } catch (err) {
+        if (esErrorDeRed(err)) {
+          await agregarCuadrillaACola(payload)
+        } else {
+          setErrorCuadrilla(err instanceof Error ? err.message : 'No se pudo guardar.')
+          setGuardandoCuadrilla(false)
+          return
+        }
+      }
+    }
+    await Promise.all([refetchCuadrilla(), recargarPendientesCuadrilla()])
+    setNombreCuadrilla('')
+    setGuardandoCuadrilla(false)
+  }
+
+  async function quitarPersonaCuadrilla(persona: PersonaMostrada) {
+    if (!confirm(`¿Quitar a "${persona.nombre}" de la cuadrilla de hoy?`)) return
+    if (persona.pendiente) {
+      await descartarCuadrillaPendiente(persona.id)
+      await recargarPendientesCuadrilla()
+      return
+    }
+    try {
+      await eliminarCuadrilla(persona.id)
+      await refetchCuadrilla()
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'No se pudo quitar.')
+    }
+  }
 
   const [loteSeleccionado, setLoteSeleccionado] = useState(lotes[0]?.id ?? '')
   const [hora, setHora] = useState(() => horaActual())
@@ -256,13 +342,85 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
   const totalesPorEdad = EDADES_BARCADILLA.map((_, i) => consolidado.reduce((s, f) => s + f.valoresPorEdad[i], 0))
   const totalGeneral = totalesPorEdad.reduce((s, x) => s + x, 0)
 
-  if (loading || !pendientesCargados) return <p className="py-8 text-center text-sm text-gray-500">Cargando...</p>
+  if (loading || !pendientesCargados || loadingCuadrilla || !pendientesCuadrillaCargados) {
+    return <p className="py-8 text-center text-sm text-gray-500">Cargando...</p>
+  }
 
   return (
     <div>
       <h2 className="mb-3 text-sm font-semibold text-banex-800">
         {finca.nombre} · {fecha} · Semana {semana}/{anio}
       </h2>
+
+      <div className="mb-8 rounded-xl border border-gray-100 bg-white shadow-sm p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-gray-700">
+            Cuadrilla de hoy{cuadrillaVisible.length > 0 ? ` (${cuadrillaVisible.length})` : ''}
+          </h3>
+          <button
+            onClick={() => setMostrarCuadrilla((v) => !v)}
+            className="rounded-lg border border-banex-200 bg-white px-4 py-2 text-sm font-semibold text-banex-700 shadow-sm transition-colors hover:bg-banex-50"
+          >
+            {mostrarCuadrilla ? 'Ocultar' : 'AGREGAR CUADRILLA'}
+          </button>
+        </div>
+
+        {mostrarCuadrilla && (
+          <div className="mt-4">
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="text-sm">
+                <span className="mb-1 block text-gray-600">Nombre</span>
+                <input
+                  type="text"
+                  value={nombreCuadrilla}
+                  onChange={(e) => setNombreCuadrilla(e.target.value)}
+                  placeholder="Nombre de la persona"
+                  className={inputClase}
+                />
+              </label>
+              <label className="text-sm">
+                <span className="mb-1 block text-gray-600">Rol</span>
+                <select value={rolCuadrilla} onChange={(e) => setRolCuadrilla(e.target.value as RolCuadrilla)} className={inputClase}>
+                  {ROLES_CUADRILLA.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                onClick={agregarPersonaCuadrilla}
+                disabled={guardandoCuadrilla}
+                className="rounded-lg bg-banex-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-banex-700 disabled:opacity-50"
+              >
+                {guardandoCuadrilla ? 'Guardando...' : 'Agregar a la cuadrilla'}
+              </button>
+            </div>
+            {errorCuadrilla && <p className="mt-2 text-sm text-red-600">{errorCuadrilla}</p>}
+
+            {cuadrillaVisible.length > 0 && (
+              <div className="mt-4 flex flex-wrap gap-2">
+                {cuadrillaVisible.map((p) => (
+                  <span
+                    key={p.id}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-700"
+                  >
+                    {p.nombre} <span className="text-gray-400">· {p.rol}</span>
+                    <button onClick={() => quitarPersonaCuadrilla(p)} className="text-gray-300 hover:text-red-600" title="Quitar">
+                      ✕
+                    </button>
+                    {p.pendiente && (
+                      <span className="text-[10px] text-amber-600" title="Pendiente de sincronizar">
+                        ⏳
+                      </span>
+                    )}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
 
       <div className="mb-8 rounded-xl border border-gray-100 bg-white shadow-sm p-4">
         <h3 className="mb-3 text-sm font-semibold text-gray-700">Agregar viaje</h3>
@@ -283,13 +441,24 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
           </label>
           <label className="text-sm sm:col-span-1 lg:col-span-2">
             <span className="mb-1 block text-gray-600">Garruchero</span>
-            <input
-              type="text"
-              value={garruchero}
-              onChange={(e) => setGarruchero(e.target.value)}
-              placeholder="Nombre"
-              className={inputClase}
-            />
+            {garrucherosDisponibles.length > 0 ? (
+              <select value={garruchero} onChange={(e) => setGarruchero(e.target.value)} className={inputClase}>
+                <option value="">Selecciona...</option>
+                {garrucherosDisponibles.map((nombre) => (
+                  <option key={nombre} value={nombre}>
+                    {nombre}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type="text"
+                value={garruchero}
+                onChange={(e) => setGarruchero(e.target.value)}
+                placeholder='Nombre (o agrega la "Cuadrilla de hoy" arriba para elegir de una lista)'
+                className={inputClase}
+              />
+            )}
           </label>
         </div>
 

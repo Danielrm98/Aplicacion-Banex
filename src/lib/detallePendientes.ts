@@ -6,9 +6,19 @@ import { leerColaCensoPlantas, descartarCensoPlantasPendiente } from './colaCens
 import { leerColaEvaluacionBanda, descartarEvaluacionBandaPendiente } from './colaEvaluacionBanda'
 import { leerColaPerfilRacimo, descartarPerfilRacimoPendiente } from './colaPerfilRacimo'
 import { leerColaBarcadilla, descartarViajePendiente } from './colaBarcadilla'
+import { leerColaCuadrilla, descartarCuadrillaPendiente } from './colaBarcadillaCuadrilla'
 
 export interface ItemPendienteDetalle {
-  tipo: 'registro' | 'venta' | 'embolse' | 'repique' | 'censo' | 'evaluacion_banda' | 'perfil_racimo' | 'barcadilla'
+  tipo:
+    | 'registro'
+    | 'venta'
+    | 'embolse'
+    | 'repique'
+    | 'censo'
+    | 'evaluacion_banda'
+    | 'perfil_racimo'
+    | 'barcadilla'
+    | 'barcadilla_cuadrilla'
   id: string
   descripcion: string
   intentos: number
@@ -73,7 +83,24 @@ export async function listarPendientesDetalle(): Promise<ItemPendienteDetalle[]>
     intentos: v.intentos,
     ultimoError: v.ultimoError,
   }))
-  return [...registros, ...ventas, ...embolses, ...repiques, ...censo, ...evaluacionesBanda, ...perfilesRacimo, ...barcadilla]
+  const cuadrilla = (await leerColaCuadrilla()).map((c) => ({
+    tipo: 'barcadilla_cuadrilla' as const,
+    id: c.clave,
+    descripcion: `Cuadrilla de barcadilla — finca ${c.payload.finca} — ${c.payload.fecha} — ${c.payload.nombre} (${c.payload.rol})`,
+    intentos: c.intentos,
+    ultimoError: c.ultimoError,
+  }))
+  return [
+    ...registros,
+    ...ventas,
+    ...embolses,
+    ...repiques,
+    ...censo,
+    ...evaluacionesBanda,
+    ...perfilesRacimo,
+    ...barcadilla,
+    ...cuadrilla,
+  ]
 }
 
 export async function descartarPendienteDetalle(item: ItemPendienteDetalle): Promise<void> {
@@ -84,5 +111,6 @@ export async function descartarPendienteDetalle(item: ItemPendienteDetalle): Pro
   else if (item.tipo === 'censo') await descartarCensoPlantasPendiente(item.id)
   else if (item.tipo === 'evaluacion_banda') await descartarEvaluacionBandaPendiente(item.id)
   else if (item.tipo === 'perfil_racimo') await descartarPerfilRacimoPendiente(item.id)
-  else await descartarViajePendiente(item.id)
+  else if (item.tipo === 'barcadilla') await descartarViajePendiente(item.id)
+  else await descartarCuadrillaPendiente(item.id)
 }
