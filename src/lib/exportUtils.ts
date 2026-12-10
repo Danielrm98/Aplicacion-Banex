@@ -959,11 +959,13 @@ export function exportBarcadillaToPdf(params: ParametrosBarcadilla, filename = '
       ],
       columnStyles: { 0: { fontStyle: 'bold', fillColor: [240, 240, 240] } },
     })
+    const finFinca = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 48
 
-    // Inventario de fruta: la cinta/edad que se está cosechando esta semana
-    // (lo único de ese recuadro que sí tenemos registrado); grado queda en
-    // blanco porque eso se mide aparte (Perfil de racimo/Evaluación de banda).
-    doc.rect(65, 20, 121, 28)
+    // Inventario de fruta: la cinta/edad de cada una de las 6 edades que maneja
+    // la app (lo único de ese recuadro que sí tenemos registrado); grado queda
+    // en blanco porque eso se mide aparte (Perfil de racimo/Evaluación de banda).
+    // El recuadro se dibuja DESPUÉS de la tabla, con la altura real que ocupó
+    // (6 edades no caben en las 4 filas del papel original).
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(8)
     doc.text('INVENTARIO DE FRUTA', 65 + 3, 24)
@@ -975,11 +977,14 @@ export function exportBarcadillaToPdf(params: ParametrosBarcadilla, filename = '
       startY: 31,
       margin: { left: 65, right: 297 - 186 },
       theme: 'grid',
-      styles: { fontSize: 6.5, cellPadding: 0.8, halign: 'center' },
+      styles: { fontSize: 6.5, cellPadding: 0.6 },
       head: [['Color cinta', 'Edad', 'Grado']],
       body: columnas.map((c) => [nombreCinta(c.color), String(c.edad), '']),
-      headStyles: { fillColor: [21, 94, 61] },
+      headStyles: { fillColor: [21, 94, 61], halign: 'center' },
+      columnStyles: { 0: { halign: 'center' }, 1: { halign: 'center' }, 2: { halign: 'center' } },
     })
+    const finInventario = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 48
+    doc.rect(65, 20, 121, finInventario - 20)
 
     // Muestreo grado y peso: franja angosta a la derecha, igual al papel —
     // en blanco, porque esos datos se registran en otra pantalla, no aquí.
@@ -996,9 +1001,10 @@ export function exportBarcadillaToPdf(params: ParametrosBarcadilla, filename = '
 
     // Tabla principal: Viaje/Hora/Lote/Garruchero, "Detalle cintas" (una
     // columna por edad, coloreada con su cinta) y "Racimos rechazados"
-    // (cantidad + defectos), igual a las columnas del papel.
+    // (cantidad + defectos), igual a las columnas del papel. Arranca debajo
+    // de lo que haya quedado más abajo entre la caja Finca y el Inventario.
     autoTable(doc, {
-      startY: 50,
+      startY: Math.max(finFinca, finInventario) + 4,
       margin: { left: colIzqX, right: 297 - (colIzqX + colIzqAncho) },
       styles: { fontSize: 7 },
       headStyles: { fillColor: [21, 94, 61] },
@@ -1026,7 +1032,7 @@ export function exportBarcadillaToPdf(params: ParametrosBarcadilla, filename = '
       foot: [['', '', '', 'TOTAL', ...grupo.totalesPorEdad, grupo.totalGeneral, grupo.totalRecusados, '']],
     })
 
-    let siguienteY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 50
+    let siguienteY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? Math.max(finFinca, finInventario) + 4
     siguienteY += 4
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(8)
