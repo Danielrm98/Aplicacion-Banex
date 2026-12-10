@@ -36,6 +36,15 @@ function diaDeTexto(texto: string): string | null {
   return DIAS_SEMANA.find((d) => norm.includes(d)) ?? null
 }
 
+// Para comparar códigos de marca: además de acentos/mayúsculas, quita todo
+// signo de puntuación (punto, coma, guion, espacio...) — así "CODOR13X1.3"
+// y "CODOR13X1,3" (punto o coma como separador decimal, según de dónde
+// venga el archivo) calzan igual, sin importar cuál haya usado quien
+// armó el Excel.
+function claveMarca(texto: string): string {
+  return normalizar(texto).replace(/[^A-Z0-9]/g, '')
+}
+
 // Recorta el sufijo "X 55"/"x 54" (cajas por pallet, solo para que se lea
 // mejor en el Excel) y deja el código de marca tal cual lo tiene el
 // catálogo — ej. "AS17X6PBRA X 55" -> "AS17X6PBRA".
@@ -180,7 +189,7 @@ function intentarHoja(
     for (let col = bloque.colInicio; col <= bloque.colFin; col++) {
       const textoOriginal = valorTexto(sheet.getCell(filaMarcas, col).value).trim()
       if (!textoOriginal) continue
-      const referencia = mapaReferencias.get(normalizar(marcaSinSufijo(textoOriginal))) ?? null
+      const referencia = mapaReferencias.get(claveMarca(marcaSinSufijo(textoOriginal))) ?? null
       if (!referencia) columnasOmitidas.add(textoOriginal)
       columnasMarca.push({ col, referencia, textoOriginal })
     }
@@ -226,7 +235,7 @@ function intentarHoja(
 export function procesarLibroPlanDia(workbook: ExcelJS.Workbook, fincasValidas: string[], referenciasValidas: Referencia[]): ResultadoImportacionPlanDia {
   const mapaFincas = new Map(fincasValidas.map((f) => [normalizar(f), f]))
   const aliasNormalizado = new Map(Object.entries(ALIAS_FINCA).map(([k, v]) => [normalizar(k), v]))
-  const mapaReferencias = new Map(referenciasValidas.map((r) => [normalizar(r.marca), r]))
+  const mapaReferencias = new Map(referenciasValidas.map((r) => [claveMarca(r.marca), r]))
 
   for (const sheet of workbook.worksheets) {
     const resultado = intentarHoja(sheet, mapaFincas, aliasNormalizado, mapaReferencias)
