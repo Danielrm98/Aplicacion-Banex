@@ -15,8 +15,13 @@ import { fechaLocalHoy } from '../lib/fechaLocal'
 import { obtenerFincaActual } from '../lib/fincaActual'
 import { generarImagenFacturaCanastilla } from '../lib/facturaCanastillaImagen'
 import { compartirOdescargarArchivo } from '../lib/compartirArchivo'
+import { posicionFinca } from '../lib/ordenFincas'
+import { resumenCanastillasPorFinca, type FilaResumenCanastillas } from '../lib/aggregations'
+import { useResumenAnualCanastillas } from '../lib/useResumenAnualCanastillas'
 import type { VentaCanastilla } from '../types/ventaCanastilla'
+import type { Finca } from '../types/finca'
 import SectionHeading from '../components/SectionHeading'
+import TabButton from '../components/TabButton'
 import FirmaCanvas, { type FirmaCanvasRef } from '../components/FirmaCanvas'
 
 const SEMANAS = Array.from({ length: 53 }, (_, i) => i + 1)
@@ -39,7 +44,12 @@ export default function VentaCanastillasPage() {
   const fincasDisponibles =
     esOperador || esAdminLectura ? todasLasFincas.filter((f) => fincasAsignadas.includes(f.nombre)) : todasLasFincas
   const fincaUnicaOperador = esOperador && fincasAsignadas.length === 1 ? fincasAsignadas[0] : null
+  const fincasOrdenadas = useMemo(
+    () => [...todasLasFincas].sort((a, b) => posicionFinca(a.nombre) - posicionFinca(b.nombre)),
+    [todasLasFincas],
+  )
 
+  const [vista, setVista] = useState<'registro' | 'semanal' | 'anual'>('registro')
   const [finca, setFinca] = useState<string>(() => obtenerFincaActual() ?? '')
   const [semana, setSemana] = useState<number>(() => getIsoWeek(fechaLocalHoy()))
   const [anio, setAnio] = useState<number>(new Date().getFullYear())
@@ -59,37 +69,123 @@ export default function VentaCanastillasPage() {
   return (
     <div>
       <h1 className="mb-1 text-xl font-bold text-banex-900 sm:text-2xl">Venta de canastillas</h1>
-      <p className="mb-6 text-sm text-gray-500">
-        Las canastillas producidas se venden a terceros, y otras se obsequian al personal operativo. Registra cada
-        salida y lleva el control de cuántas quedan disponibles. Después puedes generar la factura digital de la
-        salida, con nombre y firma de quien entrega y quien recibe. Las canastillas por repique son aparte de las
-        producidas en proceso y no se descuentan del acumulado.
-      </p>
 
-      <div className="mb-6 flex flex-wrap items-end gap-3 rounded-xl border border-gray-100 bg-white shadow-sm p-4">
-        <label className="text-sm">
-          <span className="mb-1 block text-gray-600">Finca</span>
-          <select
-            value={finca}
-            disabled={!!fincaUnicaOperador}
-            onChange={(e) => setFinca(e.target.value)}
-            className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm text-gray-900 transition-colors focus:border-banex-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-banex-500/20 disabled:cursor-not-allowed disabled:opacity-70"
-          >
-            {fincaUnicaOperador ? (
-              <option value={finca}>{finca}</option>
-            ) : (
-              <>
-                {esAdmin && <option value={OPCION_CONSOLIDADO}>Todas las fincas (consolidado)</option>}
-                {fincasDisponibles.map((f) => (
-                  <option key={f.nombre} value={f.nombre}>
-                    {f.nombre}
+      <div className="mb-6 flex gap-1 border-b border-gray-200">
+        <TabButton active={vista === 'registro'} onClick={() => setVista('registro')}>
+          Registro
+        </TabButton>
+        {esAdmin && (
+          <TabButton active={vista === 'semanal'} onClick={() => setVista('semanal')}>
+            Resumen semanal
+          </TabButton>
+        )}
+        {esAdmin && (
+          <TabButton active={vista === 'anual'} onClick={() => setVista('anual')}>
+            Resumen anual
+          </TabButton>
+        )}
+      </div>
+
+      {vista === 'semanal' && esAdmin ? (
+        <ResumenSemanalCanastillasTab fincasOrdenadas={fincasOrdenadas} />
+      ) : vista === 'anual' && esAdmin ? (
+        <ResumenAnualCanastillasTab fincasOrdenadas={fincasOrdenadas} />
+      ) : (
+        <>
+          <p className="mb-6 text-sm text-gray-500">
+            Las canastillas producidas se venden a terceros, y otras se obsequian al personal operativo. Registra cada
+            salida y lleva el control de cuántas quedan disponibles. Después puedes generar la factura digital de la
+            salida, con nombre y firma de quien entrega y quien recibe. Las canastillas por repique son aparte de las
+            producidas en proceso y no se descuentan del acumulado.
+          </p>
+
+          <div className="mb-6 flex flex-wrap items-end gap-3 rounded-xl border border-gray-100 bg-white shadow-sm p-4">
+            <label className="text-sm">
+              <span className="mb-1 block text-gray-600">Finca</span>
+              <select
+                value={finca}
+                disabled={!!fincaUnicaOperador}
+                onChange={(e) => setFinca(e.target.value)}
+                className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm text-gray-900 transition-colors focus:border-banex-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-banex-500/20 disabled:cursor-not-allowed disabled:opacity-70"
+              >
+                {fincaUnicaOperador ? (
+                  <option value={finca}>{finca}</option>
+                ) : (
+                  <>
+                    {esAdmin && <option value={OPCION_CONSOLIDADO}>Todas las fincas (consolidado)</option>}
+                    {fincasDisponibles.map((f) => (
+                      <option key={f.nombre} value={f.nombre}>
+                        {f.nombre}
+                      </option>
+                    ))}
+                  </>
+                )}
+              </select>
+            </label>
+
+            <label className="text-sm">
+              <span className="mb-1 block text-gray-600">Semana</span>
+              <select
+                value={semana}
+                onChange={(e) => setSemana(Number(e.target.value))}
+                className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm text-gray-900 transition-colors focus:border-banex-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-banex-500/20"
+              >
+                {SEMANAS.map((s) => (
+                  <option key={s} value={s}>
+                    Semana {s}
                   </option>
                 ))}
-              </>
-            )}
-          </select>
-        </label>
+              </select>
+            </label>
 
+            <label className="text-sm">
+              <span className="mb-1 block text-gray-600">Año</span>
+              <input
+                type="number"
+                value={anio}
+                onChange={(e) => setAnio(Number(e.target.value))}
+                className="w-24 rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm text-gray-900 transition-colors focus:border-banex-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-banex-500/20"
+              />
+            </label>
+          </div>
+
+          {finca === OPCION_CONSOLIDADO && esAdmin ? (
+            <ConsolidadoGlobal semana={semana} anio={anio} />
+          ) : !finca ? (
+            <p className="py-8 text-center text-sm text-gray-500">Selecciona una finca.</p>
+          ) : (
+            <VistaFinca finca={finca} semana={semana} anio={anio} esAdmin={esAdmin} escritura={escritura} />
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+// ============================================================
+// "Resumen semanal": una fila por finca (todas), con las mismas 5
+// columnas del reporte de referencia del usuario, para una semana/año
+// elegidos. Solo admin.
+// ============================================================
+function ResumenSemanalCanastillasTab({ fincasOrdenadas }: { fincasOrdenadas: Finca[] }) {
+  const [semana, setSemana] = useState<number>(() => getIsoWeek(fechaLocalHoy()))
+  const [anio, setAnio] = useState<number>(() => new Date().getFullYear())
+  const { registros, loading: loadingProducciones } = useProducciones({ semana })
+  const { ventas, loading: loadingVentas } = useVentasCanastillas({ semana })
+
+  const filas = useMemo(() => {
+    const prodDelAnio = registros.filter((r) => anioDeSemana(r.fecha, semana) === anio)
+    const ventasDelAnio = ventas.filter((v) => anioDeSemana(v.fecha, semana) === anio)
+    return resumenCanastillasPorFinca(
+      fincasOrdenadas.map((f) => f.nombre),
+      prodDelAnio.map((r) => ({ finca: r.finca, canastillas: r.canastillas })),
+      ventasDelAnio,
+    )
+  }, [registros, ventas, fincasOrdenadas, semana, anio])
+
+  return (
+    <div>
+      <div className="mb-6 flex flex-wrap items-end gap-3 rounded-xl border border-gray-100 bg-white shadow-sm p-4">
         <label className="text-sm">
           <span className="mb-1 block text-gray-600">Semana</span>
           <select
@@ -104,7 +200,6 @@ export default function VentaCanastillasPage() {
             ))}
           </select>
         </label>
-
         <label className="text-sm">
           <span className="mb-1 block text-gray-600">Año</span>
           <input
@@ -116,13 +211,94 @@ export default function VentaCanastillasPage() {
         </label>
       </div>
 
-      {finca === OPCION_CONSOLIDADO && esAdmin ? (
-        <ConsolidadoGlobal semana={semana} anio={anio} />
-      ) : !finca ? (
-        <p className="py-8 text-center text-sm text-gray-500">Selecciona una finca.</p>
-      ) : (
-        <VistaFinca finca={finca} semana={semana} anio={anio} esAdmin={esAdmin} escritura={escritura} />
-      )}
+      <TablaResumenCanastillas filas={filas} loading={loadingProducciones || loadingVentas} />
+    </div>
+  )
+}
+
+// ============================================================
+// "Resumen anual": igual que el semanal, pero sumando el año completo en
+// vez de una sola semana — sin selector de finca, se ven todas. Solo admin.
+// ============================================================
+function ResumenAnualCanastillasTab({ fincasOrdenadas }: { fincasOrdenadas: Finca[] }) {
+  const [anio, setAnio] = useState<number>(() => new Date().getFullYear())
+  const { producciones, ventas, loading, error } = useResumenAnualCanastillas(anio)
+
+  const filas = useMemo(
+    () => resumenCanastillasPorFinca(fincasOrdenadas.map((f) => f.nombre), producciones, ventas),
+    [producciones, ventas, fincasOrdenadas],
+  )
+
+  return (
+    <div>
+      <div className="mb-6 flex flex-wrap items-end gap-3 rounded-xl border border-gray-100 bg-white shadow-sm p-4">
+        <label className="text-sm">
+          <span className="mb-1 block text-gray-600">Año</span>
+          <input
+            type="number"
+            value={anio}
+            onChange={(e) => setAnio(Number(e.target.value))}
+            className="w-24 rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm text-gray-900 transition-colors focus:border-banex-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-banex-500/20"
+          />
+        </label>
+      </div>
+
+      {error && <p className="mb-4 text-sm text-red-600">{error}</p>}
+      <TablaResumenCanastillas filas={filas} loading={loading} />
+    </div>
+  )
+}
+
+function TablaResumenCanastillas({ filas, loading }: { filas: FilaResumenCanastillas[]; loading: boolean }) {
+  if (loading) return <p className="py-8 text-center text-sm text-gray-500">Cargando...</p>
+
+  const totales = filas.reduce(
+    (acc, f) => ({
+      reportadas: acc.reportadas + f.reportadas,
+      vendidasEmbarque: acc.vendidasEmbarque + f.vendidasEmbarque,
+      entregadas: acc.entregadas + f.entregadas,
+      vendidasRepique: acc.vendidasRepique + f.vendidasRepique,
+      totalVendidas: acc.totalVendidas + f.totalVendidas,
+    }),
+    { reportadas: 0, vendidasEmbarque: 0, entregadas: 0, vendidasRepique: 0, totalVendidas: 0 },
+  )
+
+  return (
+    <div className="overflow-x-auto rounded-xl border border-gray-100 bg-white shadow-sm">
+      <table className="w-full min-w-[800px] border-collapse text-sm">
+        <thead>
+          <tr className="border-b border-gray-200 bg-gray-50 text-center text-gray-600">
+            <th className="px-3 py-2 text-left font-semibold">Finca</th>
+            <th className="px-2 py-2 font-medium">Canastillas reportadas por embarque</th>
+            <th className="px-2 py-2 font-medium">Canastillas vendidas por embarque</th>
+            <th className="px-2 py-2 font-medium">Entregadas al personal fijo y ocasional</th>
+            <th className="px-2 py-2 font-medium">Canastillas vendidas por repique</th>
+            <th className="px-2 py-2 font-semibold text-banex-800">Total canastillas vendidas</th>
+          </tr>
+        </thead>
+        <tbody>
+          {filas.map((f) => (
+            <tr key={f.finca} className="border-b border-gray-100 text-center">
+              <td className="px-3 py-1.5 text-left font-medium text-gray-900">{f.finca}</td>
+              <td className="px-2 py-1.5">{f.reportadas.toLocaleString('es')}</td>
+              <td className="px-2 py-1.5">{f.vendidasEmbarque.toLocaleString('es')}</td>
+              <td className="px-2 py-1.5">{f.entregadas.toLocaleString('es')}</td>
+              <td className="px-2 py-1.5">{f.vendidasRepique.toLocaleString('es')}</td>
+              <td className="px-2 py-1.5 font-semibold text-banex-800">{f.totalVendidas.toLocaleString('es')}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr className="border-t-2 border-banex-100 bg-banex-50/50 text-center font-semibold text-banex-800">
+            <td className="px-3 py-1.5 text-left">TOTALES</td>
+            <td className="px-2 py-1.5">{totales.reportadas.toLocaleString('es')}</td>
+            <td className="px-2 py-1.5">{totales.vendidasEmbarque.toLocaleString('es')}</td>
+            <td className="px-2 py-1.5">{totales.entregadas.toLocaleString('es')}</td>
+            <td className="px-2 py-1.5">{totales.vendidasRepique.toLocaleString('es')}</td>
+            <td className="px-2 py-1.5">{totales.totalVendidas.toLocaleString('es')}</td>
+          </tr>
+        </tfoot>
+      </table>
     </div>
   )
 }

@@ -363,3 +363,45 @@ export function filaCompleta(registros: Produccion[]): FilaCompleta[] {
     }))
   })
 }
+
+export interface FilaResumenCanastillas {
+  finca: string
+  reportadas: number
+  vendidasEmbarque: number
+  entregadas: number
+  vendidasRepique: number
+  totalVendidas: number
+}
+
+/**
+ * Resumen de venta de canastillas por finca (una fila por cada finca de
+ * `fincas`, en cero si no tuvo movimiento en el período) — para el
+ * "Resumen semanal" y "Resumen anual" de Venta de canastillas. El total
+ * vendido NUNCA incluye lo entregado al personal (obsequio), mismo
+ * criterio que ya usa la factura digital de canastillas.
+ */
+export function resumenCanastillasPorFinca(
+  fincas: string[],
+  producciones: { finca: string; canastillas: number }[],
+  ventas: { finca: string; cantidad: number; cantidad_obsequio: number; cantidad_repique: number }[],
+): FilaResumenCanastillas[] {
+  const mapa = new Map<string, { reportadas: number; vendidasEmbarque: number; entregadas: number; vendidasRepique: number }>()
+  for (const finca of fincas) mapa.set(finca, { reportadas: 0, vendidasEmbarque: 0, entregadas: 0, vendidasRepique: 0 })
+
+  for (const p of producciones) {
+    const acc = mapa.get(p.finca)
+    if (acc) acc.reportadas += p.canastillas
+  }
+  for (const v of ventas) {
+    const acc = mapa.get(v.finca)
+    if (!acc) continue
+    acc.vendidasEmbarque += v.cantidad
+    acc.entregadas += v.cantidad_obsequio ?? 0
+    acc.vendidasRepique += v.cantidad_repique ?? 0
+  }
+
+  return fincas.map((finca) => {
+    const acc = mapa.get(finca)!
+    return { finca, ...acc, totalVendidas: acc.vendidasEmbarque + acc.vendidasRepique }
+  })
+}

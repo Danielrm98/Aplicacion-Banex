@@ -45,15 +45,16 @@ function claveSemanaIso(fecha: string): string {
   return `${d.getUTCFullYear()}-${getIsoWeek(fecha)}`
 }
 
-/** Pagina la consulta: PostgREST devuelve como máximo 1000 filas por petición. */
-async function traerTodos<T>(tabla: string, columnas: string, desdeFecha: string): Promise<T[]> {
+/** Pagina la consulta: PostgREST devuelve como máximo 1000 filas por
+ * petición. `hastaFecha` es opcional (exclusivo, `<`) — sin él, trae todo
+ * desde `desdeFecha` en adelante, igual que antes. */
+export async function traerTodos<T>(tabla: string, columnas: string, desdeFecha: string, hastaFecha?: string): Promise<T[]> {
   const todos: T[] = []
   let desde = 0
   while (true) {
-    const { data, error } = await supabase
-      .from(tabla)
-      .select(columnas)
-      .gte('fecha', desdeFecha)
+    let query = supabase.from(tabla).select(columnas).gte('fecha', desdeFecha)
+    if (hastaFecha) query = query.lt('fecha', hastaFecha)
+    const { data, error } = await query
       .order('fecha', { ascending: true })
       .order('id', { ascending: true })
       .range(desde, desde + TAMANO_PAGINA - 1)
