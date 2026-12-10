@@ -8,6 +8,7 @@ import { leerColaEvaluacionBanda, sincronizarColaEvaluacionBanda } from './colaE
 import { leerColaPerfilRacimo, sincronizarColaPerfilRacimo } from './colaPerfilRacimo'
 import { leerColaBarcadilla, sincronizarColaBarcadilla } from './colaBarcadilla'
 import { leerColaCuadrilla, sincronizarColaCuadrilla } from './colaBarcadillaCuadrilla'
+import { leerColaResponsable, sincronizarColaResponsable } from './colaBarcadillaResponsable'
 import { EVENTO_COLA_CAMBIO } from './bdOffline'
 
 async function contarPendientes(): Promise<number> {
@@ -20,7 +21,8 @@ async function contarPendientes(): Promise<number> {
     (await leerColaEvaluacionBanda()).length +
     (await leerColaPerfilRacimo()).length +
     (await leerColaBarcadilla()).length +
-    (await leerColaCuadrilla()).length
+    (await leerColaCuadrilla()).length +
+    (await leerColaResponsable()).length
   )
 }
 
@@ -44,6 +46,7 @@ export function useColaSincronizacion() {
         sincronizarColaPerfilRacimo(),
         sincronizarColaBarcadilla(),
         sincronizarColaCuadrilla(),
+        sincronizarColaResponsable(),
       ])
     } catch {
       // cada cola ya maneja sus propios errores por elemento; esto solo

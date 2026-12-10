@@ -7,6 +7,7 @@ import { leerColaEvaluacionBanda, descartarEvaluacionBandaPendiente } from './co
 import { leerColaPerfilRacimo, descartarPerfilRacimoPendiente } from './colaPerfilRacimo'
 import { leerColaBarcadilla, descartarViajePendiente } from './colaBarcadilla'
 import { leerColaCuadrilla, descartarCuadrillaPendiente } from './colaBarcadillaCuadrilla'
+import { leerColaResponsable, descartarResponsablePendiente } from './colaBarcadillaResponsable'
 
 export interface ItemPendienteDetalle {
   tipo:
@@ -19,6 +20,7 @@ export interface ItemPendienteDetalle {
     | 'perfil_racimo'
     | 'barcadilla'
     | 'barcadilla_cuadrilla'
+    | 'barcadilla_responsable'
   id: string
   descripcion: string
   intentos: number
@@ -90,6 +92,13 @@ export async function listarPendientesDetalle(): Promise<ItemPendienteDetalle[]>
     intentos: c.intentos,
     ultimoError: c.ultimoError,
   }))
+  const responsables = (await leerColaResponsable()).map((r) => ({
+    tipo: 'barcadilla_responsable' as const,
+    id: r.clave,
+    descripcion: `Responsable de registro — finca ${r.payload.finca} — ${r.payload.fecha} — Cuadrilla ${r.payload.numero_cuadrilla} — ${r.payload.nombre}`,
+    intentos: r.intentos,
+    ultimoError: r.ultimoError,
+  }))
   return [
     ...registros,
     ...ventas,
@@ -100,6 +109,7 @@ export async function listarPendientesDetalle(): Promise<ItemPendienteDetalle[]>
     ...perfilesRacimo,
     ...barcadilla,
     ...cuadrilla,
+    ...responsables,
   ]
 }
 
@@ -112,5 +122,6 @@ export async function descartarPendienteDetalle(item: ItemPendienteDetalle): Pro
   else if (item.tipo === 'evaluacion_banda') await descartarEvaluacionBandaPendiente(item.id)
   else if (item.tipo === 'perfil_racimo') await descartarPerfilRacimoPendiente(item.id)
   else if (item.tipo === 'barcadilla') await descartarViajePendiente(item.id)
-  else await descartarCuadrillaPendiente(item.id)
+  else if (item.tipo === 'barcadilla_cuadrilla') await descartarCuadrillaPendiente(item.id)
+  else await descartarResponsablePendiente(item.id)
 }

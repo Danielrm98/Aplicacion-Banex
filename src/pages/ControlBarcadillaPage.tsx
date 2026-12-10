@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth } from '../lib/AuthContext'
 import { usePerfil } from '../lib/usePerfil'
 import { useFincas } from '../lib/useFincas'
@@ -16,6 +16,11 @@ import { useBarcadillaViajes } from '../lib/useBarcadillaViajes'
 import { agregarCuadrillaACola, enviarCuadrilla, eliminarCuadrilla, descartarCuadrillaPendiente } from '../lib/colaBarcadillaCuadrilla'
 import { useBarcadillaCuadrillaPendientes } from '../lib/useBarcadillaCuadrillaPendientes'
 import { useBarcadillaCuadrilla } from '../lib/useBarcadillaCuadrilla'
+import { agregarResponsableACola, enviarResponsable } from '../lib/colaBarcadillaResponsable'
+import { useBarcadillaResponsablePendientes } from '../lib/useBarcadillaResponsablePendientes'
+import { useBarcadillaResponsable } from '../lib/useBarcadillaResponsable'
+import type { BarcadillaResponsableInput } from '../types/barcadillaResponsable'
+import FirmaCanvas, { type FirmaCanvasRef } from '../components/FirmaCanvas'
 import {
   EDADES_BARCADILLA,
   RAZONES_RECHAZO,
@@ -188,6 +193,12 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
   const { cuadrilla, loading: loadingCuadrilla, refetch: refetchCuadrilla } = useBarcadillaCuadrilla(finca.nombre, fecha)
   const { pendientes: pendientesCuadrilla, cargado: pendientesCuadrillaCargados, recargar: recargarPendientesCuadrilla } =
     useBarcadillaCuadrillaPendientes()
+  const { responsables, loading: loadingResponsable, refetch: refetchResponsable } = useBarcadillaResponsable(finca.nombre, fecha)
+  const {
+    pendientes: pendientesResponsable,
+    cargado: pendientesResponsableCargados,
+    recargar: recargarPendientesResponsable,
+  } = useBarcadillaResponsablePendientes()
 
   const columnas: ColumnaEdad[] = useMemo(
     () =>
@@ -241,6 +252,20 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
     [cuadrillaVisible],
   )
   const siguienteNumeroCuadrilla = (numerosCuadrilla.at(-1) ?? 0) + 1
+
+  // Responsable del registro (nombre + firma) por cuadrilla — uno por
+  // número de cuadrilla, mezclando lo ya guardado con lo pendiente de
+  // sincronizar (lo pendiente gana si existen ambos, por ser lo más nuevo).
+  const responsablePendienteDeHoy = useMemo(
+    () => pendientesResponsable.filter((p) => p.payload.finca === finca.nombre && p.payload.fecha === fecha),
+    [pendientesResponsable, finca.nombre, fecha],
+  )
+  const responsablesVisibles = useMemo(() => {
+    const porNumero = new Map<number, { nombre: string; firma: string; pendiente?: boolean }>()
+    for (const r of responsables) porNumero.set(r.numero_cuadrilla, { nombre: r.nombre, firma: r.firma })
+    for (const p of responsablePendienteDeHoy) porNumero.set(p.payload.numero_cuadrilla, { nombre: p.payload.nombre, firma: p.payload.firma, pendiente: true })
+    return porNumero
+  }, [responsables, responsablePendienteDeHoy])
 
   const loteDe = useMemo(() => new Map(lotes.map((l) => [l.id, l])), [lotes])
 
@@ -309,6 +334,70 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
     } catch (err) {
       alert(err instanceof Error ? err.message : 'No se pudo quitar.')
     }
+  }
+
+  // Responsable del registro de la cuadrilla seleccionada: nombre + firma a
+  // mano, para que salga en el PDF en vez del renglón en blanco.
+  const [nombreResponsable, setNombreResponsable] = useState('')
+  const [editandoResponsable, setEditandoResponsable] = useState(false)
+  const [guardandoResponsable, setGuardandoResponsable] = useState(false)
+  const [errorResponsable, setErrorResponsable] = useState<string | null>(null)
+  const firmaResponsableRef = useRef<FirmaCanvasRef>(null)
+
+  // Al cambiar de cuadrilla se limpia el formulario — cada cuadrilla tiene su
+  // propio responsable, no tiene sentido arrastrar el nombre/firma anterior.
+  useEffect(() => {
+    setNombreResponsable('')
+    setEditandoResponsable(false)
+    setErrorResponsable(null)
+    firmaResponsableRef.current?.limpiar()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [numeroCuadrillaSeleccionado])
+
+  async function guardarResponsable() {
+    const nombre = nombreResponsable.trim()
+    if (!nombre) {
+      setErrorResponsable('Escribe el nombre de quien hace el registro.')
+      return
+    }
+    const lienzo = firmaResponsableRef.current
+    if (!lienzo || lienzo.estaVacia()) {
+      setErrorResponsable('Falta la firma.')
+      return
+    }
+    const elementoCanvas = lienzo.obtenerCanvas()
+    if (!elementoCanvas) {
+      setErrorResponsable('No se pudo leer la firma.')
+      return
+    }
+    setErrorResponsable(null)
+    setGuardandoResponsable(true)
+    const payload: BarcadillaResponsableInput = {
+      user_id: userId,
+      finca: finca.nombre,
+      fecha,
+      numero_cuadrilla: numeroCuadrillaSeleccionado,
+      nombre,
+      firma: elementoCanvas.toDataURL('image/png'),
+    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      await agregarResponsableACola(payload)
+    } else {
+      try {
+        await conLimite(enviarResponsable(payload), LIMITE_ENVIO_MS)
+      } catch (err) {
+        if (esErrorDeRed(err)) {
+          await agregarResponsableACola(payload)
+        } else {
+          setErrorResponsable(err instanceof Error ? err.message : 'No se pudo guardar.')
+          setGuardandoResponsable(false)
+          return
+        }
+      }
+    }
+    await Promise.all([refetchResponsable(), recargarPendientesResponsable()])
+    setEditandoResponsable(false)
+    setGuardandoResponsable(false)
   }
 
   const [loteSeleccionado, setLoteSeleccionado] = useState(lotes[0]?.id ?? '')
@@ -531,15 +620,17 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
         recusados: recusadosDeViaje(v),
         detalleRecusados: detalleRecusadosDeViaje(v),
       }))
+      const responsable = n === null ? undefined : responsablesVisibles.get(n)
       return {
         etiqueta: n === null ? 'Sin cuadrilla asignada' : `Cuadrilla ${n}`,
         viajes: viajesExport,
         totalesPorEdad: EDADES_BARCADILLA.map((_, i) => viajesExport.reduce((s, f) => s + f.valoresPorEdad[i], 0)),
         totalGeneral: viajesExport.reduce((s, f) => s + f.total, 0),
         totalRecusados: viajesExport.reduce((s, f) => s + f.recusados, 0),
+        responsable: responsable ? { nombre: responsable.nombre, firma: responsable.firma } : undefined,
       }
     })
-  }, [viajesVisibles, loteDe])
+  }, [viajesVisibles, loteDe, responsablesVisibles])
 
   // Racimos y viajes que lleva cada cuadrilla hoy — los viajes sin cuadrilla
   // asignada (días sin cuadrillas armadas, o de antes de este cambio) se
@@ -638,7 +729,14 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
     }
   }
 
-  if (loading || !pendientesCargados || loadingCuadrilla || !pendientesCuadrillaCargados) {
+  if (
+    loading ||
+    !pendientesCargados ||
+    loadingCuadrilla ||
+    !pendientesCuadrillaCargados ||
+    loadingResponsable ||
+    !pendientesResponsableCargados
+  ) {
     return <p className="py-8 text-center text-sm text-gray-500">Cargando...</p>
   }
 
@@ -759,6 +857,55 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
               </button>
             </div>
             {errorCuadrilla && <p className="mt-2 text-sm text-red-600">{errorCuadrilla}</p>}
+
+            <div className="mt-4 rounded-lg border border-gray-100 bg-gray-50/60 p-3">
+              <p className="mb-2 text-sm font-medium text-gray-600">Responsable del registro — Cuadrilla {numeroCuadrillaSeleccionado}</p>
+              {responsablesVisibles.has(numeroCuadrillaSeleccionado) && !editandoResponsable ? (
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="text-gray-700">
+                    ✅ {responsablesVisibles.get(numeroCuadrillaSeleccionado)!.nombre}
+                    {responsablesVisibles.get(numeroCuadrillaSeleccionado)!.pendiente && (
+                      <span className="ml-1 text-[10px] text-amber-600" title="Pendiente de sincronizar">
+                        ⏳
+                      </span>
+                    )}
+                  </span>
+                  <button
+                    onClick={() => {
+                      setNombreResponsable(responsablesVisibles.get(numeroCuadrillaSeleccionado)!.nombre)
+                      setEditandoResponsable(true)
+                    }}
+                    className="text-xs font-medium text-banex-700 hover:underline"
+                  >
+                    Cambiar
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <label className="mb-2 block text-sm">
+                    <span className="mb-1 block text-gray-600">Nombre</span>
+                    <input
+                      type="text"
+                      value={nombreResponsable}
+                      onChange={(e) => setNombreResponsable(e.target.value)}
+                      placeholder="Nombre de quien registra los viajes"
+                      className={`${inputClase} max-w-sm`}
+                    />
+                  </label>
+                  <div className="max-w-sm">
+                    <FirmaCanvas etiqueta="Firma de quien registra" ref={firmaResponsableRef} />
+                  </div>
+                  {errorResponsable && <p className="mt-2 text-sm text-red-600">{errorResponsable}</p>}
+                  <button
+                    onClick={guardarResponsable}
+                    disabled={guardandoResponsable}
+                    className="mt-3 rounded-lg bg-banex-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-banex-700 disabled:opacity-50"
+                  >
+                    {guardandoResponsable ? 'Guardando...' : 'Guardar responsable'}
+                  </button>
+                </>
+              )}
+            </div>
 
             {numerosCuadrilla.length > 0 && (
               <div className="mt-4 space-y-3">

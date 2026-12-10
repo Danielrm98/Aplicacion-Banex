@@ -762,6 +762,8 @@ export interface GrupoCuadrillaExport {
   totalesPorEdad: number[]
   totalGeneral: number
   totalRecusados: number
+  /** Quien hizo el registro de esa cuadrilla (nombre + firma en PNG data URL); vacío si no se registró. */
+  responsable?: { nombre: string; firma: string }
 }
 
 interface ParametrosBarcadilla {
@@ -1065,8 +1067,20 @@ export function exportBarcadillaToPdf(params: ParametrosBarcadilla, filename = '
     doc.setFont('helvetica', 'bold')
     doc.text('RESPONSABLE FINCA', colIzqX, siguienteY)
     doc.setFont('helvetica', 'normal')
-    doc.text('Nombre: ___________________________________', colIzqX, siguienteY + 4)
-    doc.text('Cargo: ___________________________________', colIzqX, siguienteY + 8)
+    if (grupo.responsable) {
+      // Nombre y firma capturados al crear la cuadrilla (en vez del
+      // renglón en blanco para firmar a mano después de imprimir).
+      doc.text(`Nombre: ${grupo.responsable.nombre}`, colIzqX, siguienteY + 4)
+      doc.text('Firma:', colIzqX, siguienteY + 8)
+      try {
+        doc.addImage(grupo.responsable.firma, 'PNG', colIzqX + 10, siguienteY + 2.5, 40, 16)
+      } catch {
+        // Si la imagen quedó mal formada, se deja solo el nombre.
+      }
+    } else {
+      doc.text('Nombre: ___________________________________', colIzqX, siguienteY + 4)
+      doc.text('Cargo: ___________________________________', colIzqX, siguienteY + 8)
+    }
   })
 
   // --- Resúmenes del día completo (todas las cuadrillas juntas) ---
