@@ -16,6 +16,7 @@ const navItems = [
   { to: '/venta-canastillas', label: 'Venta canastillas', icon: '📦' },
   { to: '/registro-embolse', label: 'Registro de embolse', icon: '🧾' },
   { to: '/embolses', label: 'Embolses', icon: '🎗️' },
+  { to: '/control-barcadilla', label: 'Control de barcadilla', icon: '🧺' },
   { to: '/registro-repique', label: 'Registro de repique', icon: '✂️' },
   { to: '/repiques', label: 'Repiques', icon: '📉' },
   { to: '/evaluacion-banda', label: 'Evaluación de banda', icon: '🔍' },
@@ -33,7 +34,7 @@ const SOLO_ADMIN = ['/catalogo', '/plan-general', '/recobro', '/escalera-producc
 // El admin_lectura ve todo lo que ve un admin, salvo los menús que solo
 // sirven para capturar datos (no muestran información si no se puede
 // guardar nada).
-const SOLO_ESCRITURA = ['/', '/registro-embolse', '/registro-repique']
+const SOLO_ESCRITURA = ['/', '/registro-embolse', '/registro-repique', '/control-barcadilla']
 const CLAVE_EXPANDIDO = 'approban_menu_expandido'
 
 export default function Layout() {

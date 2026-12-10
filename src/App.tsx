@@ -19,6 +19,7 @@ import EmbolsesPage from './pages/EmbolsesPage'
 import RegistroEmbolsePage from './pages/RegistroEmbolsePage'
 import RepiquesPage from './pages/RepiquesPage'
 import RegistroRepiquePage from './pages/RegistroRepiquePage'
+import ControlBarcadillaPage from './pages/ControlBarcadillaPage'
 import RecobroPage from './pages/RecobroPage'
 import RegistroLluviaPage from './pages/RegistroLluviaPage'
 import EvaluacionBandaPage from './pages/EvaluacionBandaPage'
@@ -97,6 +98,14 @@ function AppRoutes() {
           element={
             <RequireEscritura>
               <RegistroEmbolsePage />
+            </RequireEscritura>
+          }
+        />
+        <Route
+          path="/control-barcadilla"
+          element={
+            <RequireEscritura>
+              <ControlBarcadillaPage />
             </RequireEscritura>
           }
         />
