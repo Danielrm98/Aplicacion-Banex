@@ -29,9 +29,39 @@ import TabButton from '../components/TabButton'
 import type { Finca } from '../types/finca'
 import type { Lote } from '../types/lote'
 
-function horaActual(): string {
+function horaActualComponentes(): { h: string; m: string; ampm: 'AM' | 'PM' } {
   const d = new Date()
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  const h24 = d.getHours()
+  const ampm: 'AM' | 'PM' = h24 >= 12 ? 'PM' : 'AM'
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12
+  return { h: String(h12).padStart(2, '0'), m: String(d.getMinutes()).padStart(2, '0'), ampm }
+}
+
+function normalizarHora12(valor: string): string {
+  const n = Number(valor)
+  if (!valor || Number.isNaN(n)) return '12'
+  return String(Math.min(12, Math.max(1, Math.round(n)))).padStart(2, '0')
+}
+
+function normalizarMinutos(valor: string): string {
+  const n = Number(valor)
+  if (!valor || Number.isNaN(n)) return '00'
+  return String(Math.min(59, Math.max(0, Math.round(n)))).padStart(2, '0')
+}
+
+function horaDesde12(h: string, m: string, ampm: 'AM' | 'PM'): string {
+  let h24 = Number(h) % 12
+  if (ampm === 'PM') h24 += 12
+  return `${String(h24).padStart(2, '0')}:${String(Number(m) || 0).padStart(2, '0')}`
+}
+
+function formatoHora12(hora24: string | null): string {
+  if (!hora24) return '—'
+  const [hStr, mStr] = hora24.split(':')
+  const h24 = Number(hStr)
+  const ampm = h24 >= 12 ? 'PM' : 'AM'
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12
+  return `${String(h12).padStart(2, '0')}:${mStr?.slice(0, 2) ?? '00'} ${ampm}`
 }
 
 const inputClase =
@@ -266,7 +296,10 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
   }
 
   const [loteSeleccionado, setLoteSeleccionado] = useState(lotes[0]?.id ?? '')
-  const [hora, setHora] = useState(() => horaActual())
+  const [horaH, setHoraH] = useState(() => horaActualComponentes().h)
+  const [horaM, setHoraM] = useState(() => horaActualComponentes().m)
+  const [horaAmPm, setHoraAmPm] = useState<'AM' | 'PM'>(() => horaActualComponentes().ampm)
+  const hora = horaDesde12(horaH, horaM, horaAmPm)
   const [numeroCuadrillaViaje, setNumeroCuadrillaViaje] = useState<number | ''>('')
   const [garruchero, setGarruchero] = useState('')
   const vacio = { 7: '', 8: '', 9: '', 10: '', 11: '', 12: '' } as Record<EdadBarcadilla, string>
@@ -355,7 +388,10 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
 
     await Promise.all([refetch(), recargarPendientes()])
     setGarruchero('')
-    setHora(horaActual())
+    const actual = horaActualComponentes()
+    setHoraH(actual.h)
+    setHoraM(actual.m)
+    setHoraAmPm(actual.ampm)
     setValores(vacio)
     setGuardando(false)
   }
@@ -426,7 +462,7 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
     const columnasExport: ColumnaEdadExport[] = columnas.map((c) => ({ edad: c.edad, color: c.color }))
     const viajesExport: FilaViajeExport[] = viajesVisibles.map((v, i) => ({
       viaje: i + 1,
-      hora: v.hora?.slice(0, 5) ?? '—',
+      hora: formatoHora12(v.hora),
       lote: loteDe.get(v.lote_id)?.nombre ?? '—',
       garruchero: v.garruchero || '—',
       valoresPorEdad: EDADES_BARCADILLA.map((edad) => v[`racimos_edad_${edad}` as const]),
@@ -636,7 +672,37 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           <label className="text-sm">
             <span className="mb-1 block text-gray-600">Hora</span>
-            <input type="time" value={hora} onChange={(e) => setHora(e.target.value)} className={inputClase} />
+            <div className="flex gap-1">
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={2}
+                placeholder="HH"
+                value={horaH}
+                onChange={(e) => setHoraH(e.target.value.replace(/\D/g, '').slice(0, 2))}
+                onBlur={(e) => setHoraH(normalizarHora12(e.target.value))}
+                className={`${inputClase} w-12 text-center`}
+              />
+              <span className="flex items-center text-gray-400">:</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={2}
+                placeholder="MM"
+                value={horaM}
+                onChange={(e) => setHoraM(e.target.value.replace(/\D/g, '').slice(0, 2))}
+                onBlur={(e) => setHoraM(normalizarMinutos(e.target.value))}
+                className={`${inputClase} w-12 text-center`}
+              />
+              <select
+                value={horaAmPm}
+                onChange={(e) => setHoraAmPm(e.target.value as 'AM' | 'PM')}
+                className={`${inputClase} w-20`}
+              >
+                <option value="AM">AM</option>
+                <option value="PM">PM</option>
+              </select>
+            </div>
           </label>
           <label className="text-sm">
             <span className="mb-1 block text-gray-600">Lote</span>
@@ -750,7 +816,7 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
                 return (
                   <tr key={v.id} className="border-b border-gray-100 text-center">
                     <td className="px-2 py-1.5 text-left text-gray-500">{i + 1}</td>
-                    <td className="px-2 py-1.5">{v.hora?.slice(0, 5) ?? '—'}</td>
+                    <td className="px-2 py-1.5">{formatoHora12(v.hora)}</td>
                     <td className="px-2 py-1.5 text-left font-medium text-gray-900">{loteDe.get(v.lote_id)?.nombre ?? '—'}</td>
                     <td className="px-2 py-1.5 text-left">{v.garruchero || '—'}</td>
                     {EDADES_BARCADILLA.map((edad) => (
