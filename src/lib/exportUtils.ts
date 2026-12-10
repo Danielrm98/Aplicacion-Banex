@@ -935,22 +935,23 @@ export function exportBarcadillaToPdf(params: ParametrosBarcadilla, filename = '
   grupos.forEach((grupo, iGrupo) => {
     if (iGrupo > 0) doc.addPage()
 
-    // Barra de título, igual al encabezado del formato.
+    // Barra de título, igual al encabezado del formato (más baja que antes
+    // para dejarle más alto a la tabla de viajes).
     doc.setDrawColor(0)
-    doc.rect(colIzqX, 10, 287 - colIzqX, 10)
+    doc.rect(colIzqX, 10, 287 - colIzqX, 7)
     doc.setFont('helvetica', 'bold')
-    doc.setFontSize(9)
-    doc.text('BANASAN', colIzqX + 3, 16.5)
-    doc.setFontSize(13)
-    doc.text('CONTROL DE BARCADILLA', 148.5, 16.5, { align: 'center' })
+    doc.setFontSize(8)
+    doc.text('BANASAN', colIzqX + 3, 14.7)
+    doc.setFontSize(11)
+    doc.text('CONTROL DE BARCADILLA', 148.5, 14.7, { align: 'center' })
     doc.setFont('helvetica', 'normal')
 
     // Finca / Fecha / Semana / Cuadrilla, como casillas del formato.
     autoTable(doc, {
-      startY: 20,
+      startY: 19,
       margin: { left: colIzqX, right: 297 - 65 },
       theme: 'grid',
-      styles: { fontSize: 8, cellPadding: 1.5 },
+      styles: { fontSize: 6.5, cellPadding: 0.8 },
       body: [
         ['FINCA', finca],
         ['FECHA', fecha],
@@ -959,41 +960,43 @@ export function exportBarcadillaToPdf(params: ParametrosBarcadilla, filename = '
       ],
       columnStyles: { 0: { fontStyle: 'bold', fillColor: [240, 240, 240] } },
     })
-    const finFinca = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 48
+    const finFinca = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 36
 
     // Inventario de fruta: la cinta/edad de cada una de las 6 edades que maneja
     // la app (lo único de ese recuadro que sí tenemos registrado); grado queda
     // en blanco porque eso se mide aparte (Perfil de racimo/Evaluación de banda).
     // El recuadro se dibuja DESPUÉS de la tabla, con la altura real que ocupó
-    // (6 edades no caben en las 4 filas del papel original).
+    // (6 edades no caben en las 4 filas del papel original). Todo achicado al
+    // mínimo para dejarle más espacio a la tabla de viajes, que puede traer
+    // 20+ filas en un día de mucha cosecha.
     doc.setFont('helvetica', 'bold')
-    doc.setFontSize(8)
-    doc.text('INVENTARIO DE FRUTA', 65 + 3, 24)
+    doc.setFontSize(7)
+    doc.text('INVENTARIO DE FRUTA', 65 + 2, 22.5)
     doc.setFont('helvetica', 'normal')
-    doc.setFontSize(6.5)
-    doc.text('Identificación de corte: ______________', 65 + 3, 29)
-    doc.text('N° de embarque: ______________', 132, 29)
+    doc.setFontSize(5.5)
+    doc.text('Identificación de corte: __________', 65 + 2, 26)
+    doc.text('N° de embarque: __________', 130, 26)
     autoTable(doc, {
-      startY: 31,
+      startY: 27.5,
       margin: { left: 65, right: 297 - 186 },
       theme: 'grid',
-      styles: { fontSize: 6.5, cellPadding: 0.6 },
+      styles: { fontSize: 5.5, cellPadding: 0.4 },
       head: [['Color cinta', 'Edad', 'Grado']],
       body: columnas.map((c) => [nombreCinta(c.color), String(c.edad), '']),
       headStyles: { fillColor: [21, 94, 61], halign: 'center' },
       columnStyles: { 0: { halign: 'center' }, 1: { halign: 'center' }, 2: { halign: 'center' } },
     })
-    const finInventario = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 48
-    doc.rect(65, 20, 121, finInventario - 20)
+    const finInventario = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 49
+    doc.rect(65, 19, 121, finInventario - 19)
 
     // Muestreo grado y peso: franja angosta a la derecha, igual al papel —
     // en blanco, porque esos datos se registran en otra pantalla, no aquí.
     const filasMuestreo = Array.from({ length: 42 }, (_, i) => [String(i + 1), '', '', '', '', '', ''])
     autoTable(doc, {
-      startY: 20,
+      startY: 19,
       margin: { left: colDerX, right: margenDer },
       theme: 'grid',
-      styles: { fontSize: 6, cellPadding: 0.7, halign: 'center' },
+      styles: { fontSize: 6, cellPadding: 0.6, halign: 'center' },
       head: [['No.', 'Lote', 'Edad cinta', 'Falsa+', 'Manos racimo', 'Grado sub-basal', 'Peso racimo']],
       body: filasMuestreo,
       headStyles: { fillColor: [21, 94, 61], fontSize: 6 },
@@ -1003,10 +1006,11 @@ export function exportBarcadillaToPdf(params: ParametrosBarcadilla, filename = '
     // columna por edad, coloreada con su cinta) y "Racimos rechazados"
     // (cantidad + defectos), igual a las columnas del papel. Arranca debajo
     // de lo que haya quedado más abajo entre la caja Finca y el Inventario.
+    const inicioGrid = Math.max(finFinca, finInventario) + 3
     autoTable(doc, {
-      startY: Math.max(finFinca, finInventario) + 4,
+      startY: inicioGrid,
       margin: { left: colIzqX, right: 297 - (colIzqX + colIzqAncho) },
-      styles: { fontSize: 7 },
+      styles: { fontSize: 6.5, cellPadding: 1 },
       headStyles: { fillColor: [21, 94, 61] },
       footStyles: { fillColor: [235, 245, 240], textColor: [21, 94, 61], fontStyle: 'bold' },
       head: [
@@ -1032,20 +1036,22 @@ export function exportBarcadillaToPdf(params: ParametrosBarcadilla, filename = '
       foot: [['', '', '', 'TOTAL', ...grupo.totalesPorEdad, grupo.totalGeneral, grupo.totalRecusados, '']],
     })
 
-    let siguienteY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? Math.max(finFinca, finInventario) + 4
-    siguienteY += 4
+    // Razones de rechazo y firma, mucho más compactas — esta sección es solo
+    // de referencia, no necesita el mismo tamaño que la tabla de viajes.
+    let siguienteY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? inicioGrid
+    siguienteY += 3
     doc.setFont('helvetica', 'bold')
-    doc.setFontSize(8)
+    doc.setFontSize(6.5)
     doc.text('RAZONES DE RECHAZO DE RACIMOS', colIzqX, siguienteY)
     doc.setFont('helvetica', 'normal')
     const col1 = RAZONES_RECHAZO.slice(0, 6)
     const col2 = RAZONES_RECHAZO.slice(6, 12)
     const col3 = RAZONES_RECHAZO.slice(12, 18)
     autoTable(doc, {
-      startY: siguienteY + 2,
+      startY: siguienteY + 1.5,
       margin: { left: colIzqX, right: 297 - (colIzqX + colIzqAncho) },
       theme: 'grid',
-      styles: { fontSize: 6.5, cellPadding: 1 },
+      styles: { fontSize: 5, cellPadding: 0.4 },
       body: col1.map((r, i) => [
         `(${r.codigo}) ${r.descripcion}`,
         `(${col2[i].codigo}) ${col2[i].descripcion}`,
@@ -1054,13 +1060,13 @@ export function exportBarcadillaToPdf(params: ParametrosBarcadilla, filename = '
     })
 
     siguienteY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? siguienteY
-    siguienteY += 8
-    doc.setFontSize(8)
+    siguienteY += 4
+    doc.setFontSize(6.5)
     doc.setFont('helvetica', 'bold')
     doc.text('RESPONSABLE FINCA', colIzqX, siguienteY)
     doc.setFont('helvetica', 'normal')
-    doc.text('Nombre: ___________________________________', colIzqX, siguienteY + 6)
-    doc.text('Cargo: ___________________________________', colIzqX, siguienteY + 12)
+    doc.text('Nombre: ___________________________________', colIzqX, siguienteY + 4)
+    doc.text('Cargo: ___________________________________', colIzqX, siguienteY + 8)
   })
 
   // --- Resúmenes del día completo (todas las cuadrillas juntas) ---
