@@ -189,7 +189,12 @@ function intentarHoja(
     for (let col = bloque.colInicio; col <= bloque.colFin; col++) {
       const textoOriginal = valorTexto(sheet.getCell(filaMarcas, col).value).trim()
       if (!textoOriginal) continue
-      const referencia = mapaReferencias.get(claveMarca(marcaSinSufijo(textoOriginal))) ?? null
+      // Algunas marcas del catálogo SÍ incluyen el "x NN" como parte del
+      // nombre (lo usan para distinguir variantes que solo se diferencian
+      // en cuántas cajas trae el pallet) — primero se intenta calzar el
+      // texto tal cual viene en el Excel, y solo si no existe así se
+      // recorta el sufijo e intenta con el código base.
+      const referencia = mapaReferencias.get(claveMarca(textoOriginal)) ?? mapaReferencias.get(claveMarca(marcaSinSufijo(textoOriginal))) ?? null
       if (!referencia) columnasOmitidas.add(textoOriginal)
       columnasMarca.push({ col, referencia, textoOriginal })
     }
