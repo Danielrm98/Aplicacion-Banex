@@ -476,6 +476,10 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
     return (v.recusados ?? []).reduce((s, r) => s + r.cantidad, 0)
   }
 
+  function detalleRecusadosDeViaje(v: ViajeMostrado): string {
+    return (v.recusados ?? []).map((r) => `${r.codigo}: ${r.cantidad}`).join(', ')
+  }
+
   // Solo los códigos de defecto que realmente aparecieron hoy (de los 18 del
   // catálogo), en el mismo orden del catálogo.
   const codigosRecusadosDelDia = useMemo(() => {
@@ -503,6 +507,39 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
 
   const totalesPorCodigoRecusado = codigosRecusadosDelDia.map((_, i) => consolidadoRecusados.reduce((s, f) => s + f.valoresPorCodigo[i], 0))
   const totalGeneralRecusados = totalesPorCodigoRecusado.reduce((s, x) => s + x, 0)
+
+  // Un grupo por cuadrilla (más "Sin cuadrilla asignada" si aplica) — para el
+  // PDF, que replica el formato en papel: una hoja por cuadrilla.
+  const gruposPorCuadrilla = useMemo(() => {
+    const porNumero = new Map<number | null, ViajeMostrado[]>()
+    for (const v of viajesVisibles) {
+      const arr = porNumero.get(v.numero_cuadrilla) ?? []
+      arr.push(v)
+      porNumero.set(v.numero_cuadrilla, arr)
+    }
+    const numeros = [...porNumero.keys()].filter((n): n is number => n !== null).sort((a, b) => a - b)
+    const claves: (number | null)[] = [...numeros, ...(porNumero.has(null) ? [null] : [])]
+    return claves.map((n) => {
+      const viajesGrupo = porNumero.get(n)!
+      const viajesExport: FilaViajeExport[] = viajesGrupo.map((v, i) => ({
+        viaje: i + 1,
+        hora: formatoHora12(v.hora),
+        lote: loteDe.get(v.lote_id)?.nombre ?? '—',
+        garruchero: v.garruchero || '—',
+        valoresPorEdad: EDADES_BARCADILLA.map((edad) => v[`racimos_edad_${edad}` as const]),
+        total: EDADES_BARCADILLA.reduce((s, edad) => s + v[`racimos_edad_${edad}` as const], 0),
+        recusados: recusadosDeViaje(v),
+        detalleRecusados: detalleRecusadosDeViaje(v),
+      }))
+      return {
+        etiqueta: n === null ? 'Sin cuadrilla asignada' : `Cuadrilla ${n}`,
+        viajes: viajesExport,
+        totalesPorEdad: EDADES_BARCADILLA.map((_, i) => viajesExport.reduce((s, f) => s + f.valoresPorEdad[i], 0)),
+        totalGeneral: viajesExport.reduce((s, f) => s + f.total, 0),
+        totalRecusados: viajesExport.reduce((s, f) => s + f.recusados, 0),
+      }
+    })
+  }, [viajesVisibles, loteDe])
 
   // Racimos y viajes que lleva cada cuadrilla hoy — los viajes sin cuadrilla
   // asignada (días sin cuadrillas armadas, o de antes de este cambio) se
@@ -541,6 +578,7 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
       valoresPorEdad: EDADES_BARCADILLA.map((edad) => v[`racimos_edad_${edad}` as const]),
       total: EDADES_BARCADILLA.reduce((s, edad) => s + v[`racimos_edad_${edad}` as const], 0),
       recusados: recusadosDeViaje(v),
+      detalleRecusados: detalleRecusadosDeViaje(v),
     }))
     const consolidadoExport: FilaConsolidadoLoteExport[] = consolidado.map((f) => ({
       lote: f.lote,
@@ -570,6 +608,7 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
       consolidadoRecusados: consolidadoRecusadosExport,
       totalesPorCodigoRecusado,
       totalGeneralRecusados,
+      gruposPorCuadrilla,
     }
   }
 
@@ -950,7 +989,7 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
               viajesVisibles.map((v, i) => {
                 const total = EDADES_BARCADILLA.reduce((s, edad) => s + v[`racimos_edad_${edad}` as const], 0)
                 const totalRecusados = recusadosDeViaje(v)
-                const tituloRecusados = (v.recusados ?? []).map((r) => `${r.codigo}: ${r.cantidad}`).join(', ')
+                const tituloRecusados = detalleRecusadosDeViaje(v)
                 return (
                   <tr key={v.id} className="border-b border-gray-100 text-center">
                     <td className="px-2 py-1.5 text-left text-gray-500">{i + 1}</td>

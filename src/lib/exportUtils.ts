@@ -10,6 +10,7 @@ import { diaSemana } from './diaSemana'
 import { posicionFinca } from './ordenFincas'
 import { anioDeSemana, getIsoWeek, getIsoYear } from './isoWeek'
 import { ESTILO_CINTA, type ColorCinta } from './cintaEmbolse'
+import { RAZONES_RECHAZO } from '../types/barcadillaViaje'
 
 function nombreCinta(color: ColorCinta): string {
   return color.charAt(0) + color.slice(1).toLowerCase()
@@ -728,6 +729,7 @@ export interface FilaViajeExport {
   valoresPorEdad: number[] // mismo orden que `columnas`
   total: number
   recusados: number // total de racimos recusados en ese viaje
+  detalleRecusados: string // ej. "BR: 2, RPT: 1" — vacío si no hubo
 }
 
 export interface FilaConsolidadoLoteExport {
@@ -747,6 +749,15 @@ export interface FilaConsolidadoRecusadoExport {
   total: number
 }
 
+/** Un bloque por cuadrilla — el formato en papel es una hoja por cuadrilla. */
+export interface GrupoCuadrillaExport {
+  etiqueta: string // "Cuadrilla 1" | "Sin cuadrilla asignada"
+  viajes: FilaViajeExport[]
+  totalesPorEdad: number[]
+  totalGeneral: number
+  totalRecusados: number
+}
+
 interface ParametrosBarcadilla {
   finca: string
   fecha: string
@@ -761,6 +772,7 @@ interface ParametrosBarcadilla {
   consolidadoRecusados: FilaConsolidadoRecusadoExport[]
   totalesPorCodigoRecusado: number[]
   totalGeneralRecusados: number
+  gruposPorCuadrilla: GrupoCuadrillaExport[]
 }
 
 /** Encabezado de edad con el color real de esa cinta, igual al badge que ya se ve en la app. */
@@ -798,6 +810,7 @@ export async function exportBarcadillaToExcel(params: ParametrosBarcadilla, file
     ...columnas.map((c) => `Edad ${c.edad}`),
     'Total racimos',
     'Recusados',
+    'Defectos',
   ]
   const sheetViajes = workbook.addWorksheet('Viajes')
   sheetViajes.mergeCells(1, 1, 1, encabezadosViajes.length)
@@ -812,16 +825,17 @@ export async function exportBarcadillaToExcel(params: ParametrosBarcadilla, file
   for (let i = 0; i < columnas.length; i++) sheetViajes.getColumn(5 + i).width = 12
   sheetViajes.getColumn(5 + columnas.length).width = 16
   sheetViajes.getColumn(6 + columnas.length).width = 12
+  sheetViajes.getColumn(7 + columnas.length).width = 20
 
   const filaEncabezadoViajes = sheetViajes.addRow(encabezadosViajes)
   filaEncabezadoViajes.font = { bold: true }
   columnas.forEach((c, i) => encabezadoEdad(filaEncabezadoViajes.getCell(5 + i), c.color))
 
   for (const v of viajes) {
-    sheetViajes.addRow([v.viaje, v.hora, v.lote, v.garruchero, ...v.valoresPorEdad, v.total, v.recusados || ''])
+    sheetViajes.addRow([v.viaje, v.hora, v.lote, v.garruchero, ...v.valoresPorEdad, v.total, v.recusados || '', v.detalleRecusados])
   }
 
-  const filaTotalViajes = sheetViajes.addRow(['', '', '', 'TOTAL', ...totalesPorEdad, totalGeneral, totalGeneralRecusados])
+  const filaTotalViajes = sheetViajes.addRow(['', '', '', 'TOTAL', ...totalesPorEdad, totalGeneral, totalGeneralRecusados, ''])
   filaTotalViajes.font = { bold: true }
 
   sheetViajes.autoFilter = { from: { row: 3, column: 1 }, to: { row: 3, column: encabezadosViajes.length } }
@@ -886,7 +900,6 @@ export function exportBarcadillaToPdf(params: ParametrosBarcadilla, filename = '
     semana,
     anio,
     columnas,
-    viajes,
     consolidado,
     totalesPorEdad,
     totalGeneral,
@@ -894,30 +907,58 @@ export function exportBarcadillaToPdf(params: ParametrosBarcadilla, filename = '
     consolidadoRecusados,
     totalesPorCodigoRecusado,
     totalGeneralRecusados,
+    gruposPorCuadrilla,
   } = params
   const doc = new jsPDF({ orientation: 'landscape' })
+  const encabezadosEdad = columnas.map((c) => `Edad ${c.edad} (${nombreCinta(c.color)})`)
+
+  // --- Una página por cuadrilla, igual al formato en papel (una hoja = una cuadrilla) ---
+  const grupos = gruposPorCuadrilla.length > 0 ? gruposPorCuadrilla : [{ etiqueta: 'Sin cuadrilla asignada', viajes: [], totalesPorEdad: columnas.map(() => 0), totalGeneral: 0, totalRecusados: 0 }]
+  grupos.forEach((grupo, iGrupo) => {
+    if (iGrupo > 0) doc.addPage()
+    doc.setFontSize(14)
+    doc.text('Control de barcadilla', 14, 15)
+    doc.setFontSize(11)
+    doc.text(`${finca} · ${fecha} · Semana ${semana}/${anio}`, 14, 22)
+    doc.text(grupo.etiqueta, 14, 28)
+
+    autoTable(doc, {
+      startY: 33,
+      head: [['Viaje', 'Hora', 'Lote', 'Garruchero', ...encabezadosEdad, 'Total', 'Recusados', 'Defectos']],
+      body: grupo.viajes.map((v) => [v.viaje, v.hora, v.lote, v.garruchero, ...v.valoresPorEdad, v.total, v.recusados || '', v.detalleRecusados]),
+      foot: [['', '', '', 'TOTAL', ...grupo.totalesPorEdad, grupo.totalGeneral, grupo.totalRecusados, '']],
+      styles: { fontSize: 7 },
+      headStyles: { fillColor: [21, 94, 61] },
+      footStyles: { fillColor: [235, 245, 240], textColor: [21, 94, 61], fontStyle: 'bold' },
+    })
+
+    const siguienteY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 33
+    doc.setFontSize(10)
+    doc.text('Razones de rechazo de racimos', 14, siguienteY + 10)
+    const col1 = RAZONES_RECHAZO.slice(0, 6)
+    const col2 = RAZONES_RECHAZO.slice(6, 12)
+    const col3 = RAZONES_RECHAZO.slice(12, 18)
+    autoTable(doc, {
+      startY: siguienteY + 13,
+      body: col1.map((r, i) => [
+        `(${r.codigo}) ${r.descripcion}`,
+        `(${col2[i].codigo}) ${col2[i].descripcion}`,
+        `(${col3[i].codigo}) ${col3[i].descripcion}`,
+      ]),
+      styles: { fontSize: 7 },
+      theme: 'plain',
+    })
+  })
+
+  // --- Resúmenes del día completo (todas las cuadrillas juntas) ---
+  doc.addPage()
   doc.setFontSize(14)
   doc.text('Control de barcadilla', 14, 15)
   doc.setFontSize(11)
   doc.text(`${finca} · ${fecha} · Semana ${semana}/${anio}`, 14, 22)
-
-  const encabezadosEdad = columnas.map((c) => `Edad ${c.edad} (${nombreCinta(c.color)})`)
-
+  doc.text('Consolidado por lote', 14, 28)
   autoTable(doc, {
-    startY: 28,
-    head: [['Viaje', 'Hora', 'Lote', 'Garruchero', ...encabezadosEdad, 'Total', 'Recusados']],
-    body: viajes.map((v) => [v.viaje, v.hora, v.lote, v.garruchero, ...v.valoresPorEdad, v.total, v.recusados || '']),
-    foot: [['', '', '', 'TOTAL', ...totalesPorEdad, totalGeneral, totalGeneralRecusados]],
-    styles: { fontSize: 7 },
-    headStyles: { fillColor: [21, 94, 61] },
-    footStyles: { fillColor: [235, 245, 240], textColor: [21, 94, 61], fontStyle: 'bold' },
-  })
-
-  let siguienteY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 28
-  doc.setFontSize(11)
-  doc.text('Consolidado por lote', 14, siguienteY + 10)
-  autoTable(doc, {
-    startY: siguienteY + 13,
+    startY: 33,
     head: [['Lote', ...encabezadosEdad, 'Total']],
     body: consolidado.map((f) => [f.lote, ...f.valoresPorEdad, f.total]),
     foot: [['TOTAL', ...totalesPorEdad, totalGeneral]],
@@ -926,7 +967,7 @@ export function exportBarcadillaToPdf(params: ParametrosBarcadilla, filename = '
     footStyles: { fillColor: [235, 245, 240], textColor: [21, 94, 61], fontStyle: 'bold' },
   })
 
-  siguienteY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? siguienteY
+  let siguienteY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 33
   doc.setFontSize(11)
   doc.text('Racimos recusados por lote y defecto', 14, siguienteY + 10)
   if (codigosRecusados.length === 0) {
