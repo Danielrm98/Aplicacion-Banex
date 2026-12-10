@@ -1249,6 +1249,14 @@ function ImportarPlanDiaExcelTab({
             total, en {resultado.fechasDetectadas.length} fecha(s): {resultado.fechasDetectadas.join(', ')}. Revisa que
             los números cuadren antes de confirmar.
           </p>
+          {resultado.resumenSemanal && (
+            <p className="mb-3 text-sm text-gray-600">
+              También actualizará el <strong>Plan semanal</strong> (Semana {resultado.resumenSemanal.semana}/
+              {resultado.resumenSemanal.anio}) con el consolidado de{' '}
+              {resultado.resumenSemanal.filas.length.toLocaleString('es')} línea(s) — la suma de lo programado día a día
+              por finca y marca.
+            </p>
+          )}
           {resultado.fincasOmitidas.length > 0 && (
             <p className="mt-2 text-xs text-amber-700">
               Fincas del Excel que no calzaron con el catálogo (no se importaron): {resultado.fincasOmitidas.join(', ')}
@@ -1289,7 +1297,10 @@ function ImportarPlanDiaExcelTab({
       {guardadoOk && (
         <div className="mt-4 rounded-xl border border-green-200 bg-green-50 p-4">
           <p className="text-sm font-medium text-green-800">
-            ✅ Importación guardada. Cambia la fecha arriba para revisar cualquiera de los días importados.
+            ✅ Importación guardada. Cambia la fecha arriba para revisar cualquiera de los días importados
+            {resultado?.resumenSemanal
+              ? `, y revisa "Plan semanal" (Semana ${resultado.resumenSemanal.semana}/${resultado.resumenSemanal.anio}) para ver el consolidado.`
+              : '.'}
           </p>
           <button
             onClick={limpiar}

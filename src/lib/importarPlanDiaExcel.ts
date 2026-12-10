@@ -11,6 +11,7 @@
 import ExcelJS from 'exceljs'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { enLotes } from './importarEscaleraExcel'
+import { getIsoWeek, getIsoYear } from './isoWeek'
 import type { Referencia } from '../types/produccion'
 
 const DIAS_SEMANA = ['DOMINGO', 'LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES', 'SABADO']
@@ -102,12 +103,30 @@ export interface FilaPlanDiaImportada {
   cajas: number
 }
 
+export interface FilaResumenSemanalImportada {
+  finca: string
+  referencia: string
+  pallets: number
+  cajas: number
+}
+
+export interface ResumenSemanalImportado {
+  anio: number
+  semana: number
+  filas: FilaResumenSemanalImportada[]
+}
+
 export interface ResultadoImportacionPlanDia {
   hoja: string
   filas: FilaPlanDiaImportada[]
   fechasDetectadas: string[]
   fincasOmitidas: string[]
   columnasOmitidas: string[]
+  // El mismo Excel trae, a la derecha de los bloques de día, el
+  // consolidado de la semana completa (suma de lo programado día a día)
+  // por finca y marca — eso alimenta el Plan semanal (planes_semana/
+  // plan_items), no el Plan Diario. Null si esa tabla no se encontró.
+  resumenSemanal: ResumenSemanalImportado | null
 }
 
 function intentarHoja(
@@ -140,13 +159,19 @@ function intentarHoja(
   const colFinca = etiquetas.find((e) => normalizar(e.texto) === 'FINCAS')?.col
   if (!colFinca) return null
 
-  const bloques: { colInicio: number; colFin: number }[] = []
+  const bloques: { dia: string; colInicio: number; colFin: number }[] = []
   for (let i = 0; i < etiquetas.length; i++) {
-    if (!diaDeTexto(etiquetas[i].texto)) continue
+    const dia = diaDeTexto(etiquetas[i].texto)
+    if (!dia) continue
     const colFin = i + 1 < etiquetas.length ? etiquetas[i + 1].col - 1 : sheet.columnCount
-    bloques.push({ colInicio: etiquetas[i].col, colFin })
+    bloques.push({ dia, colInicio: etiquetas[i].col, colFin })
   }
   if (bloques.length === 0) return null
+
+  // El bloque de resumen semanal ("TOTAL PALLETS ALINEADOS SEMANA #N") no
+  // es un bloque de día — el número de semana varía, así que se busca por
+  // el prefijo fijo del título, no por el texto completo.
+  const etiquetaResumen = etiquetas.find((e) => normalizar(e.texto).startsWith('TOTAL PALLETS'))
 
   const filaMarcas = filaDias + 1
 
@@ -176,6 +201,7 @@ function intentarHoja(
   const columnasOmitidas = new Set<string>()
   const fechasDetectadas = new Set<string>()
   const filas: FilaPlanDiaImportada[] = []
+  const fechaPorDia: { dia: string; fecha: string }[] = []
 
   for (const bloque of bloques) {
     let fecha: string | null = null
@@ -184,6 +210,7 @@ function intentarHoja(
     }
     if (!fecha) continue // sin fecha real no se guarda este bloque, no se inventa
     fechasDetectadas.add(fecha)
+    fechaPorDia.push({ dia: bloque.dia, fecha })
 
     const columnasMarca: { col: number; referencia: Referencia | null; textoOriginal: string }[] = []
     for (let col = bloque.colInicio; col <= bloque.colFin; col++) {
@@ -222,12 +249,54 @@ function intentarHoja(
     }
   }
 
+  // Resumen semanal: mismas filas de finca, pero en el bloque de columnas
+  // del "TOTAL PALLETS ALINEADOS..." — ahí no hay un bloque siguiente que
+  // marque dónde terminan las marcas, así que se corta en la primera
+  // columna en blanco o en la primera que diga "TOTAL ..." (TOTAL
+  // PALLETS/TOTAL CAJAS/TOTAL CAJAS 20K: los 3 totales que le siguen a las
+  // marcas en esa misma fila).
+  let resumenSemanal: ResumenSemanalImportado | null = null
+  if (etiquetaResumen) {
+    const columnasMarcaResumen: { col: number; referencia: Referencia | null }[] = []
+    for (let col = etiquetaResumen.col; col <= sheet.columnCount; col++) {
+      const textoOriginal = valorTexto(sheet.getCell(filaMarcas, col).value).trim()
+      if (!textoOriginal || normalizar(textoOriginal).startsWith('TOTAL ')) break
+      const referencia =
+        mapaReferencias.get(claveMarca(textoOriginal)) ?? mapaReferencias.get(claveMarca(marcaSinSufijo(textoOriginal))) ?? null
+      if (!referencia) columnasOmitidas.add(textoOriginal)
+      columnasMarcaResumen.push({ col, referencia })
+    }
+
+    const filasResumen: FilaResumenSemanalImportada[] = []
+    for (const filaIdx of filasFinca) {
+      const textoFinca = valorTexto(sheet.getCell(filaIdx, colFinca).value).trim()
+      if (!textoFinca) continue
+      const finca = resolverFinca(textoFinca, mapaFincas, aliasNormalizado)
+      if (!finca) continue // ya quedó en fincasOmitidas al procesar los bloques de día
+      for (const cm of columnasMarcaResumen) {
+        if (!cm.referencia) continue
+        const pallets = valorNumero(sheet.getCell(filaIdx, cm.col).value)
+        if (pallets === null) continue
+        filasResumen.push({ finca, referencia: cm.referencia.marca, pallets, cajas: Math.round(pallets * cm.referencia.cajas_pallet) })
+      }
+    }
+
+    // La semana/año se toma de la fecha del bloque "LUNES" (ancla segura:
+    // nunca queda partida entre dos semanas ISO); si no se encontró ese
+    // bloque, se usa cualquier otra fecha detectada.
+    const fechaAncla = fechaPorDia.find((d) => d.dia === 'LUNES')?.fecha ?? fechaPorDia[0]?.fecha ?? null
+    if (fechaAncla && filasResumen.length > 0) {
+      resumenSemanal = { anio: getIsoYear(fechaAncla), semana: getIsoWeek(fechaAncla), filas: filasResumen }
+    }
+  }
+
   return {
     hoja: sheet.name,
     filas,
     fechasDetectadas: [...fechasDetectadas].sort(),
     fincasOmitidas: [...fincasOmitidas],
     columnasOmitidas: [...columnasOmitidas],
+    resumenSemanal,
   }
 }
 
@@ -273,29 +342,84 @@ export async function guardarImportacionPlanDia(
     porFincaFecha.set(clave, grupo)
   }
   const grupos = [...porFincaFecha.values()]
-  if (grupos.length === 0) return
 
-  onProgreso?.(`Guardando el plan de ${grupos.length} combinación(es) finca/fecha...`)
-  const idPorFincaFecha = new Map<string, string>()
-  const headerRows = grupos.map((g) => ({ finca: g.finca, fecha: g.fecha, user_id: userId }))
-  for (const lote of enLotes(headerRows, 500)) {
-    const { data, error } = await supabase.from('planes_dia').upsert(lote, { onConflict: 'finca,fecha' }).select('id, finca, fecha')
-    if (error) throw new Error(`planes_dia: ${error.message}`)
-    for (const fila of data ?? []) idPorFincaFecha.set(`${fila.finca}::${fila.fecha}`, fila.id)
+  if (grupos.length > 0) {
+    onProgreso?.(`Guardando el plan de ${grupos.length} combinación(es) finca/fecha...`)
+    const idPorFincaFecha = new Map<string, string>()
+    const headerRows = grupos.map((g) => ({ finca: g.finca, fecha: g.fecha, user_id: userId }))
+    for (const lote of enLotes(headerRows, 500)) {
+      const { data, error } = await supabase.from('planes_dia').upsert(lote, { onConflict: 'finca,fecha' }).select('id, finca, fecha')
+      if (error) throw new Error(`planes_dia: ${error.message}`)
+      for (const fila of data ?? []) idPorFincaFecha.set(`${fila.finca}::${fila.fecha}`, fila.id)
+    }
+
+    const itemsUpsert: { plan_id: string; referencia: string; pallets_plan: number; cajas_plan: number }[] = []
+    for (const g of grupos) {
+      const planId = idPorFincaFecha.get(`${g.finca}::${g.fecha}`)
+      if (!planId) continue
+      for (const item of g.items) {
+        itemsUpsert.push({ plan_id: planId, referencia: item.referencia, pallets_plan: item.pallets, cajas_plan: item.cajas })
+      }
+    }
+    onProgreso?.(`Guardando ${itemsUpsert.length} línea(s) de plan diario...`)
+    for (const lote of enLotes(itemsUpsert, 500)) {
+      const { error } = await supabase.from('plan_dia_items').upsert(lote, { onConflict: 'plan_id,referencia' })
+      if (error) throw new Error(`plan_dia_items: ${error.message}`)
+    }
+  }
+
+  if (resultado.resumenSemanal && resultado.resumenSemanal.filas.length > 0) {
+    await guardarResumenSemanal(supabase, resultado.resumenSemanal, userId, onProgreso)
+  }
+
+  onProgreso?.('Listo.')
+}
+
+/**
+ * Guarda el consolidado semanal (suma de todo lo programado día a día, por
+ * finca y marca) en el Plan general (`planes_semana`/`plan_items`) — mismo
+ * flujo de dos pasos que ya usa `guardarTodo()` en `PlanGeneralPage.tsx`:
+ * primero se consulta si ya existe la cabecera de esa finca/semana/año (de
+ * CUALQUIER usuario — el unique de `planes_semana` incluye `user_id`, así
+ * que un upsert directo con el usuario actual duplicaría la fila si otro
+ * admin ya la había creado), y solo se inserta la que falte.
+ */
+async function guardarResumenSemanal(
+  supabase: SupabaseClient,
+  resumen: ResumenSemanalImportado,
+  userId: string,
+  onProgreso?: (mensaje: string) => void,
+): Promise<void> {
+  onProgreso?.(`Guardando el consolidado en el Plan general (semana ${resumen.semana}/${resumen.anio})...`)
+  const fincas = [...new Set(resumen.filas.map((f) => f.finca))]
+
+  const { data: existentes, error: errorExistentes } = await supabase
+    .from('planes_semana')
+    .select('id, finca')
+    .eq('anio', resumen.anio)
+    .eq('semana', resumen.semana)
+    .in('finca', fincas)
+  if (errorExistentes) throw new Error(`planes_semana: ${errorExistentes.message}`)
+  const planIdDe = new Map((existentes ?? []).map((p) => [p.finca, p.id]))
+
+  const faltantes = fincas
+    .filter((finca) => !planIdDe.has(finca))
+    .map((finca) => ({ finca, anio: resumen.anio, semana: resumen.semana, user_id: userId }))
+  if (faltantes.length > 0) {
+    const { data: nuevos, error: errorNuevos } = await supabase.from('planes_semana').insert(faltantes).select('id, finca')
+    if (errorNuevos) throw new Error(`planes_semana: ${errorNuevos.message}`)
+    for (const nuevo of nuevos ?? []) planIdDe.set(nuevo.finca, nuevo.id)
   }
 
   const itemsUpsert: { plan_id: string; referencia: string; pallets_plan: number; cajas_plan: number }[] = []
-  for (const g of grupos) {
-    const planId = idPorFincaFecha.get(`${g.finca}::${g.fecha}`)
+  for (const f of resumen.filas) {
+    const planId = planIdDe.get(f.finca)
     if (!planId) continue
-    for (const item of g.items) {
-      itemsUpsert.push({ plan_id: planId, referencia: item.referencia, pallets_plan: item.pallets, cajas_plan: item.cajas })
-    }
+    itemsUpsert.push({ plan_id: planId, referencia: f.referencia, pallets_plan: f.pallets, cajas_plan: f.cajas })
   }
-  onProgreso?.(`Guardando ${itemsUpsert.length} línea(s) de plan...`)
+  onProgreso?.(`Guardando ${itemsUpsert.length} línea(s) de Plan general...`)
   for (const lote of enLotes(itemsUpsert, 500)) {
-    const { error } = await supabase.from('plan_dia_items').upsert(lote, { onConflict: 'plan_id,referencia' })
-    if (error) throw new Error(`plan_dia_items: ${error.message}`)
+    const { error } = await supabase.from('plan_items').upsert(lote, { onConflict: 'plan_id,referencia' })
+    if (error) throw new Error(`plan_items: ${error.message}`)
   }
-  onProgreso?.('Listo.')
 }
