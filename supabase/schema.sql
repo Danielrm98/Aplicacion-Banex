@@ -1552,6 +1552,9 @@ create table public.barcadilla_viajes (
   semana integer not null check (semana between 1 and 53),
   hora time,
   garruchero text,
+  -- Cuadrilla que trajo el viaje (ver barcadilla_cuadrilla.numero_cuadrilla)
+  -- — nulo si ese día no se armaron cuadrillas.
+  numero_cuadrilla integer,
   racimos_edad_7 integer not null default 0 check (racimos_edad_7 >= 0),
   racimos_edad_8 integer not null default 0 check (racimos_edad_8 >= 0),
   racimos_edad_9 integer not null default 0 check (racimos_edad_9 >= 0),

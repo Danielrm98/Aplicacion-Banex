@@ -10,6 +10,7 @@ export interface BarcadillaViaje {
   semana: number
   hora: string | null
   garruchero: string | null
+  numero_cuadrilla: number | null
   racimos_edad_7: number
   racimos_edad_8: number
   racimos_edad_9: number

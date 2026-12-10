@@ -18,6 +18,7 @@ import { useBarcadillaCuadrillaPendientes } from '../lib/useBarcadillaCuadrillaP
 import { useBarcadillaCuadrilla } from '../lib/useBarcadillaCuadrilla'
 import { EDADES_BARCADILLA, type BarcadillaViaje, type BarcadillaViajeInput, type EdadBarcadilla } from '../types/barcadillaViaje'
 import { ROLES_CUADRILLA, type BarcadillaCuadrilla, type BarcadillaCuadrillaInput, type RolCuadrilla } from '../types/barcadillaCuadrilla'
+import TabButton from '../components/TabButton'
 import type { Finca } from '../types/finca'
 import type { Lote } from '../types/lote'
 
@@ -131,6 +132,7 @@ interface ColumnaEdad {
 type ViajeMostrado = BarcadillaViaje & { pendiente?: boolean }
 
 function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes: Lote[]; fecha: string; userId: string }) {
+  const [vista, setVista] = useState<'registro' | 'cuadrillas'>('registro')
   const anio = getIsoYear(fecha)
   const semana = getIsoWeek(fecha)
   const loteIds = useMemo(() => lotes.map((l) => l.id), [lotes])
@@ -258,11 +260,40 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
 
   const [loteSeleccionado, setLoteSeleccionado] = useState(lotes[0]?.id ?? '')
   const [hora, setHora] = useState(() => horaActual())
+  const [numeroCuadrillaViaje, setNumeroCuadrillaViaje] = useState<number | ''>('')
   const [garruchero, setGarruchero] = useState('')
   const vacio = { 7: '', 8: '', 9: '', 10: '', 11: '', 12: '' } as Record<EdadBarcadilla, string>
   const [valores, setValores] = useState<Record<EdadBarcadilla, string>>(vacio)
   const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  // Si no hay ninguna cuadrilla seleccionada todavía (o la que estaba ya no
+  // existe), se usa la primera disponible — y al cambiar de cuadrilla se
+  // limpia el garruchero elegido, porque puede que ya no pertenezca a la
+  // nueva.
+  useEffect(() => {
+    if (numerosCuadrilla.length === 0) {
+      setNumeroCuadrillaViaje('')
+      return
+    }
+    if (numeroCuadrillaViaje === '' || !numerosCuadrilla.includes(numeroCuadrillaViaje)) {
+      setNumeroCuadrillaViaje(numerosCuadrilla[0])
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [numerosCuadrilla])
+
+  const garrucherosDeLaCuadrilla = useMemo(
+    () =>
+      numeroCuadrillaViaje === ''
+        ? garrucherosDisponibles
+        : [...new Set(cuadrillaVisible.filter((c) => c.rol === 'Garruchero' && c.numero_cuadrilla === numeroCuadrillaViaje).map((c) => c.nombre))],
+    [cuadrillaVisible, garrucherosDisponibles, numeroCuadrillaViaje],
+  )
+
+  function elegirCuadrillaViaje(valor: string) {
+    setNumeroCuadrillaViaje(valor === '' ? '' : Number(valor))
+    setGarruchero('')
+  }
 
   async function agregarViaje() {
     if (!loteSeleccionado) {
@@ -289,6 +320,7 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
       anio,
       semana,
       hora: hora || null,
+      numero_cuadrilla: numeroCuadrillaViaje === '' ? null : numeroCuadrillaViaje,
       garruchero: garruchero.trim() || null,
       racimos_edad_7: Number(valores[7]) || 0,
       racimos_edad_8: Number(valores[8]) || 0,
@@ -356,6 +388,27 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
   const totalesPorEdad = EDADES_BARCADILLA.map((_, i) => consolidado.reduce((s, f) => s + f.valoresPorEdad[i], 0))
   const totalGeneral = totalesPorEdad.reduce((s, x) => s + x, 0)
 
+  // Racimos y viajes que lleva cada cuadrilla hoy — los viajes sin cuadrilla
+  // asignada (días sin cuadrillas armadas, o de antes de este cambio) se
+  // agrupan aparte, no se pierden.
+  const porCuadrilla = useMemo(() => {
+    const mapa = new Map<number | null, { viajes: number; racimos: number }>()
+    for (const v of viajesVisibles) {
+      const total = EDADES_BARCADILLA.reduce((s, edad) => s + v[`racimos_edad_${edad}` as const], 0)
+      const actual = mapa.get(v.numero_cuadrilla) ?? { viajes: 0, racimos: 0 }
+      actual.viajes += 1
+      actual.racimos += total
+      mapa.set(v.numero_cuadrilla, actual)
+    }
+    const numeros = [...mapa.keys()].filter((n): n is number => n !== null).sort((a, b) => a - b)
+    const filas = numeros.map((n) => ({ etiqueta: `Cuadrilla ${n}`, ...mapa.get(n)! }))
+    const sinCuadrilla = mapa.get(null)
+    if (sinCuadrilla) filas.push({ etiqueta: 'Sin cuadrilla asignada', ...sinCuadrilla })
+    return filas
+  }, [viajesVisibles])
+  const totalViajesCuadrillas = porCuadrilla.reduce((s, f) => s + f.viajes, 0)
+  const totalRacimosCuadrillas = porCuadrilla.reduce((s, f) => s + f.racimos, 0)
+
   if (loading || !pendientesCargados || loadingCuadrilla || !pendientesCuadrillaCargados) {
     return <p className="py-8 text-center text-sm text-gray-500">Cargando...</p>
   }
@@ -365,6 +418,56 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
       <h2 className="mb-3 text-sm font-semibold text-banex-800">
         {finca.nombre} · {fecha} · Semana {semana}/{anio}
       </h2>
+
+      <div className="mb-6 flex gap-1 border-b border-gray-200">
+        <TabButton active={vista === 'registro'} onClick={() => setVista('registro')}>
+          Registro
+        </TabButton>
+        <TabButton active={vista === 'cuadrillas'} onClick={() => setVista('cuadrillas')}>
+          Por cuadrilla
+        </TabButton>
+      </div>
+
+      {vista === 'cuadrillas' ? (
+        <div className="overflow-x-auto rounded-xl border border-gray-100 bg-white shadow-sm">
+          <table className="w-full min-w-[420px] border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-gray-200 bg-gray-50 text-center text-gray-600">
+                <th className="px-3 py-2 text-left font-medium">Cuadrilla</th>
+                <th className="px-2 py-2 font-medium">Viajes</th>
+                <th className="px-2 py-2 font-semibold text-banex-800">Racimos</th>
+              </tr>
+            </thead>
+            <tbody>
+              {porCuadrilla.length === 0 ? (
+                <tr>
+                  <td colSpan={3} className="py-6 text-center text-sm text-gray-500">
+                    Todavía no hay viajes registrados para esta fecha.
+                  </td>
+                </tr>
+              ) : (
+                porCuadrilla.map((f) => (
+                  <tr key={f.etiqueta} className="border-b border-gray-100 text-center">
+                    <td className="px-3 py-1.5 text-left font-medium text-gray-900">{f.etiqueta}</td>
+                    <td className="px-2 py-1.5">{f.viajes.toLocaleString('es')}</td>
+                    <td className="px-2 py-1.5 font-semibold text-banex-800">{f.racimos.toLocaleString('es')}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+            {porCuadrilla.length > 0 && (
+              <tfoot>
+                <tr className="border-t-2 border-banex-100 bg-banex-50/50 text-center font-semibold text-banex-800">
+                  <td className="px-3 py-1.5 text-left">TOTALES</td>
+                  <td className="px-2 py-1.5">{totalViajesCuadrillas.toLocaleString('es')}</td>
+                  <td className="px-2 py-1.5">{totalRacimosCuadrillas.toLocaleString('es')}</td>
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
+      ) : (
+        <>
 
       <div className="mb-8 rounded-xl border border-gray-100 bg-white shadow-sm p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -478,12 +581,24 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
               ))}
             </select>
           </label>
+          {numerosCuadrilla.length > 0 && (
+            <label className="text-sm">
+              <span className="mb-1 block text-gray-600">Cuadrilla</span>
+              <select value={numeroCuadrillaViaje} onChange={(e) => elegirCuadrillaViaje(e.target.value)} className={inputClase}>
+                {numerosCuadrilla.map((n) => (
+                  <option key={n} value={n}>
+                    Cuadrilla {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="text-sm sm:col-span-1 lg:col-span-2">
             <span className="mb-1 block text-gray-600">Garruchero</span>
-            {garrucherosDisponibles.length > 0 ? (
+            {garrucherosDeLaCuadrilla.length > 0 ? (
               <select value={garruchero} onChange={(e) => setGarruchero(e.target.value)} className={inputClase}>
                 <option value="">Selecciona...</option>
-                {garrucherosDisponibles.map((nombre) => (
+                {garrucherosDeLaCuadrilla.map((nombre) => (
                   <option key={nombre} value={nombre}>
                     {nombre}
                   </option>
@@ -645,6 +760,8 @@ function PanelBarcadilla({ finca, lotes, fecha, userId }: { finca: Finca; lotes:
           )}
         </table>
       </div>
+        </>
+      )}
     </div>
   )
 }
