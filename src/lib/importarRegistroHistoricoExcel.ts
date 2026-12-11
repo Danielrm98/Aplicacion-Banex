@@ -455,6 +455,73 @@ export function calcularCajas20kgExcelPorMarca(
   }
 }
 
+export interface ItemExcelPorClave {
+  finca: string
+  fecha: string
+  marca: string
+  cantidadCajas: number
+  cajas20kg: number
+}
+
+/**
+ * Como `calcularCajas20kgExcelPorMarca`, pero agrupado por finca+fecha+marca
+ * en vez de solo marca — el nivel de detalle que sí deja encontrar, línea
+ * por línea, exactamente qué día/finca/marca tiene una diferencia (y no
+ * solo "en qué marca", que mezcla todo el año). Mismo criterio de
+ * cajas_20kg y de match de finca/referencia que usa
+ * `procesarLibroRegistroHistorico`. Solo lectura.
+ */
+export function calcularItemsExcelPorFincaFechaMarca(
+  workbook: ExcelJS.Workbook,
+  fincasValidas: string[],
+  referenciasValidas: Referencia[],
+): ItemExcelPorClave[] {
+  const mapaFincas = new Map(fincasValidas.map((f) => [normalizar(f), f]))
+  const mapaReferencias = new Map<string, Referencia>()
+  for (const r of referenciasValidas) {
+    mapaReferencias.set(claveMarca(r.marca), r)
+    mapaReferencias.set(claveMarca(marcaBase(r.marca)), r)
+  }
+  const sheetItems = workbook.getWorksheet(HOJA_ITEMS)
+  if (!sheetItems) throw new Error(`No se encontró la hoja "${HOJA_ITEMS}" en el archivo.`)
+
+  const totales = new Map<string, { finca: string; fecha: string; marca: string; cantidadCajas: number; cajas20kg: number }>()
+  for (let fila = FILA_INICIO_DATOS; fila <= sheetItems.rowCount; fila++) {
+    const row = sheetItems.getRow(fila)
+    const anio = valorNumero(row.getCell(COL_I_ANIO).value)
+    const semanaExcel = valorNumero(row.getCell(COL_I_SEMANA).value)
+    if (anio === null || semanaExcel === null) continue
+
+    const textoFinca = valorTexto(row.getCell(COL_I_FINCA).value).trim()
+    const finca = mapaFincas.get(normalizar(textoFinca))
+    if (!finca) continue
+
+    const diaTexto = valorTexto(row.getCell(COL_I_DIA).value)
+    const fecha = fechaDeFila(anio, semanaExcel, diaTexto)
+    if (!fecha) continue
+
+    const cantidadCajasExcel = valorNumero(row.getCell(COL_I_CAJAS_PROCESADAS).value)
+    if (cantidadCajasExcel === null) continue
+    const cantidadCajas = Math.round(cantidadCajasExcel)
+    if (cantidadCajas <= 0) continue
+
+    const textoReferencia = valorTexto(row.getCell(COL_I_REFERENCIA).value).trim()
+    const referencia =
+      mapaReferencias.get(claveMarca(textoReferencia)) ?? mapaReferencias.get(claveMarca(marcaBase(textoReferencia))) ?? null
+    if (!referencia) continue
+
+    const cajas20kg = valorNumero(row.getCell(COL_I_CAJAS_20KG).value) ?? cantidadCajas * referencia.factor_conversion
+
+    const clave = `${finca}|${fecha}|${referencia.marca}`
+    const existente = totales.get(clave) ?? { finca, fecha, marca: referencia.marca, cantidadCajas: 0, cajas20kg: 0 }
+    existente.cantidadCajas += cantidadCajas
+    existente.cajas20kg += cajas20kg
+    totales.set(clave, existente)
+  }
+
+  return [...totales.values()]
+}
+
 export async function leerLibroExcelRegistro(file: File): Promise<ExcelJS.Workbook> {
   const buffer = await file.arrayBuffer()
   const workbook = new ExcelJS.Workbook()

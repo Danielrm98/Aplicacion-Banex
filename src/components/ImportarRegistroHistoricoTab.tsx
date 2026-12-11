@@ -7,7 +7,9 @@ import {
   guardarImportacionRegistroHistorico,
   calcularCajasExcelPorFincaSemana,
   calcularCajas20kgExcelPorMarca,
+  calcularItemsExcelPorFincaFechaMarca,
   type ResultadoImportacionRegistro,
+  type ItemExcelPorClave,
 } from '../lib/importarRegistroHistoricoExcel'
 import type { Referencia } from '../types/produccion'
 import SectionHeading from './SectionHeading'
@@ -182,6 +184,54 @@ async function traerCajas20kgAppPorMarca(): Promise<Map<string, number>> {
     desde += tamanoPagina
   }
   return mapa
+}
+
+interface ItemAppPorClave {
+  cantidadCajas: number
+  cajas20kg: number
+  itemIds: { id: string; cantidadCajas: number; cajas20kg: number }[]
+}
+
+// Como `traerCajas20kgAppPorMarca`, pero agrupado por finca+fecha+marca —
+// el detalle que deja encontrar línea por línea dónde está una diferencia,
+// y además trae los id de produccion_items para poder corregir cajas_20kg
+// cuando corresponda.
+async function traerItemsAppPorFincaFechaMarca(): Promise<Map<string, ItemAppPorClave>> {
+  const mapa = new Map<string, ItemAppPorClave>()
+  const tamanoPagina = 1000
+  let desde = 0
+  for (;;) {
+    const { data, error } = await supabase
+      .from('producciones')
+      .select('finca, fecha, items:produccion_items(id, referencia, cantidad_cajas, cajas_20kg)')
+      .order('id')
+      .range(desde, desde + tamanoPagina - 1)
+    if (error) throw new Error(`No se pudo leer producciones: ${error.message}`)
+    for (const fila of data ?? []) {
+      for (const item of fila.items ?? []) {
+        const clave = `${fila.finca}|${fila.fecha}|${item.referencia}`
+        const existente = mapa.get(clave) ?? { cantidadCajas: 0, cajas20kg: 0, itemIds: [] }
+        existente.cantidadCajas += item.cantidad_cajas
+        existente.cajas20kg += item.cajas_20kg
+        existente.itemIds.push({ id: item.id, cantidadCajas: item.cantidad_cajas, cajas20kg: item.cajas_20kg })
+        mapa.set(clave, existente)
+      }
+    }
+    if (!data || data.length < tamanoPagina) break
+    desde += tamanoPagina
+  }
+  return mapa
+}
+
+interface DiferenciaItem {
+  finca: string
+  fecha: string
+  marca: string
+  cantidadCajasExcel: number
+  cantidadCajasApp: number
+  cajas20kgExcel: number
+  cajas20kgApp: number
+  itemIds: { id: string; cantidadCajas: number; cajas20kg: number }[]
 }
 
 // El Excel maestro usa los nombres viejos para GOLONDRINA NUEVA/VIEJA y LAS
@@ -383,7 +433,47 @@ export default function ImportarRegistroHistoricoTab({
   const [verificandoMarca, setVerificandoMarca] = useState(false)
   const [unificandoMarca, setUnificandoMarca] = useState(false)
   const [progresoMarca, setProgresoMarca] = useState<string[]>([])
+  const [diferenciasItem, setDiferenciasItem] = useState<DiferenciaItem[] | null>(null)
+  const [comparandoItem, setComparandoItem] = useState(false)
+  const [corrigiendoItem, setCorrigiendoItem] = useState(false)
+  const [progresoCorreccion, setProgresoCorreccion] = useState<string[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
+
+  const autoCorregibles = diferenciasItem?.filter((d) => d.cantidadCajasExcel === d.cantidadCajasApp && d.itemIds.length === 1) ?? []
+  const requierenRevision = diferenciasItem?.filter((d) => !(d.cantidadCajasExcel === d.cantidadCajasApp && d.itemIds.length === 1)) ?? []
+
+  async function corregirCajas20kg() {
+    if (autoCorregibles.length === 0) return
+    if (
+      !confirm(
+        `¿Corregir cajas_20kg (y peso_neto_kg) de ${autoCorregibles.length} línea(s) para que coincidan exacto con el Excel? Son casos donde la cantidad de cajas ya coincide y hay una sola línea en la app — solo se ajusta el peso/cajas 20kg, nunca la cantidad de cajas. No se puede deshacer.`,
+      )
+    )
+      return
+    setCorrigiendoItem(true)
+    setProgresoCorreccion([])
+    setError(null)
+    try {
+      for (const d of autoCorregibles) {
+        const item = d.itemIds[0]
+        const pesoNetoKg = item.cantidadCajas > 0 ? d.cajas20kgExcel / item.cantidadCajas : 0
+        const { error: errorUpdate } = await supabase
+          .from('produccion_items')
+          .update({ cajas_20kg: d.cajas20kgExcel, peso_neto_kg: pesoNetoKg })
+          .eq('id', item.id)
+        if (errorUpdate) throw new Error(`No se pudo corregir ${d.finca} ${d.fecha} ${d.marca}: ${errorUpdate.message}`)
+        setProgresoCorreccion((prev) => [
+          ...prev,
+          `${d.finca} — ${d.fecha} — ${d.marca}: ${d.cajas20kgApp.toLocaleString('es', { maximumFractionDigits: 2 })} → ${d.cajas20kgExcel.toLocaleString('es', { maximumFractionDigits: 2 })} cajas 20kg.`,
+        ])
+      }
+      setDiferenciasItem(requierenRevision)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudieron corregir las cajas 20kg.')
+    } finally {
+      setCorrigiendoItem(false)
+    }
+  }
 
   async function verificarMarca() {
     setVerificandoMarca(true)
@@ -475,6 +565,8 @@ export default function ImportarRegistroHistoricoTab({
     setDetalleDuplicados([])
     setComparacion(null)
     setComparacionMarca(null)
+    setDiferenciasItem(null)
+    setProgresoCorreccion([])
     setNombreArchivo(file.name)
 
     if (!file.name.toLowerCase().endsWith('.xlsx')) {
@@ -558,6 +650,49 @@ export default function ImportarRegistroHistoricoTab({
         })
         .catch((err) => setError(err instanceof Error ? err.message : 'No se pudo comparar cajas 20kg Excel vs app.'))
         .finally(() => setComparandoMarca(false))
+
+      // Mismo detalle, pero por finca+fecha+marca (línea por línea), para
+      // poder corregir cajas_20kg puntuales en vez de solo diagnosticar por
+      // marca (solo lectura hasta que se confirme la corrección).
+      setComparandoItem(true)
+      Promise.all([
+        Promise.resolve(calcularItemsExcelPorFincaFechaMarca(workbook, fincasValidas, referenciasValidas)),
+        traerItemsAppPorFincaFechaMarca(),
+      ])
+        .then(([itemsExcel, itemsApp]) => {
+          const claves = new Set<string>()
+          const excelMap = new Map<string, ItemExcelPorClave>()
+          for (const it of itemsExcel) {
+            const clave = `${it.finca}|${it.fecha}|${it.marca}`
+            excelMap.set(clave, it)
+            claves.add(clave)
+          }
+          for (const clave of itemsApp.keys()) claves.add(clave)
+
+          const diferencias: DiferenciaItem[] = []
+          for (const clave of claves) {
+            const excel = excelMap.get(clave)
+            const app = itemsApp.get(clave)
+            const cajas20kgExcel = excel?.cajas20kg ?? 0
+            const cajas20kgApp = app?.cajas20kg ?? 0
+            if (Math.abs(cajas20kgExcel - cajas20kgApp) <= 0.01) continue
+            const [finca, fecha, marca] = clave.split('|')
+            diferencias.push({
+              finca,
+              fecha,
+              marca,
+              cantidadCajasExcel: excel?.cantidadCajas ?? 0,
+              cantidadCajasApp: app?.cantidadCajas ?? 0,
+              cajas20kgExcel,
+              cajas20kgApp,
+              itemIds: app?.itemIds ?? [],
+            })
+          }
+          diferencias.sort((a, b) => Math.abs(b.cajas20kgExcel - b.cajas20kgApp) - Math.abs(a.cajas20kgExcel - a.cajas20kgApp))
+          setDiferenciasItem(diferencias)
+        })
+        .catch((err) => setError(err instanceof Error ? err.message : 'No se pudo comparar cajas 20kg línea por línea.'))
+        .finally(() => setComparandoItem(false))
     } catch (err) {
       setError(
         err instanceof Error
@@ -933,6 +1068,114 @@ export default function ImportarRegistroHistoricoTab({
       {comparacionMarca && comparacionMarca.length === 0 && !comparandoMarca && (
         <p className="mt-3 text-xs text-green-700">
           Comparación de cajas 20kg Excel vs app por marca: todo coincide exactamente.
+        </p>
+      )}
+
+      {(comparandoItem || (diferenciasItem && diferenciasItem.length > 0)) && (
+        <div className="mt-3 rounded-xl border border-gray-100 bg-white shadow-sm p-4">
+          <SectionHeading>Diferencias de cajas 20kg — línea por línea (finca+fecha+marca)</SectionHeading>
+          <p className="mb-2 text-sm text-gray-600">
+            Compara, por finca+fecha+marca, el Excel contra lo guardado en produccion_items. Cuando la cantidad de
+            cajas ya coincide y hay una sola línea en la app, se puede corregir automáticamente cajas_20kg (y
+            peso_neto_kg) para que coincida exacto con el Excel — la cantidad de cajas nunca se toca. El resto queda
+            para revisar a mano.
+          </p>
+          {comparandoItem && <p className="text-xs text-gray-500">Comparando...</p>}
+
+          {autoCorregibles.length > 0 && (
+            <div className="mb-3">
+              <p className="text-xs font-medium text-gray-700">Se puede corregir automático ({autoCorregibles.length}):</p>
+              <div className="mt-1 max-h-48 overflow-y-auto rounded-lg border border-gray-100">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-gray-200 bg-gray-50 text-left text-gray-500">
+                      <th className="px-3 py-2 font-medium">Finca</th>
+                      <th className="px-2 py-2 font-medium">Fecha</th>
+                      <th className="px-2 py-2 font-medium">Marca</th>
+                      <th className="px-2 py-2 text-right font-medium">Cajas 20kg Excel</th>
+                      <th className="px-2 py-2 text-right font-medium">Cajas 20kg app</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {autoCorregibles.map((d) => (
+                      <tr key={`${d.finca}|${d.fecha}|${d.marca}`} className="border-b border-gray-100">
+                        <td className="px-3 py-1.5 text-gray-900">{d.finca}</td>
+                        <td className="px-2 py-1.5 text-gray-700">{d.fecha}</td>
+                        <td className="px-2 py-1.5 text-gray-700">{d.marca}</td>
+                        <td className="px-2 py-1.5 text-right text-gray-700">
+                          {d.cajas20kgExcel.toLocaleString('es', { maximumFractionDigits: 2 })}
+                        </td>
+                        <td className="px-2 py-1.5 text-right text-gray-700">
+                          {d.cajas20kgApp.toLocaleString('es', { maximumFractionDigits: 2 })}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <button
+                onClick={corregirCajas20kg}
+                disabled={corrigiendoItem}
+                className="mt-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-red-700 disabled:opacity-50"
+              >
+                {corrigiendoItem ? 'Corrigiendo...' : `Corregir estas ${autoCorregibles.length} línea(s)`}
+              </button>
+              {progresoCorreccion.length > 0 && (
+                <ul className="mt-2 space-y-0.5 text-xs text-gray-600">
+                  {progresoCorreccion.map((linea, i) => (
+                    <li key={i}>{linea}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {requierenRevision.length > 0 && (
+            <div>
+              <p className="text-xs font-medium text-amber-800">
+                Revisar a mano en Historial ({requierenRevision.length}) — la cantidad de cajas no coincide o hay más
+                de una línea ese día, así que no se puede corregir automático con certeza:
+              </p>
+              <div className="mt-1 max-h-48 overflow-y-auto rounded-lg border border-amber-200">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-amber-200 bg-amber-50 text-left text-amber-700">
+                      <th className="px-3 py-2 font-medium">Finca</th>
+                      <th className="px-2 py-2 font-medium">Fecha</th>
+                      <th className="px-2 py-2 font-medium">Marca</th>
+                      <th className="px-2 py-2 text-right font-medium">Cajas Excel</th>
+                      <th className="px-2 py-2 text-right font-medium">Cajas app</th>
+                      <th className="px-2 py-2 text-right font-medium">Cajas 20kg Excel</th>
+                      <th className="px-2 py-2 text-right font-medium">Cajas 20kg app</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {requierenRevision.map((d) => (
+                      <tr key={`${d.finca}|${d.fecha}|${d.marca}`} className="border-b border-amber-100">
+                        <td className="px-3 py-1.5 text-amber-900">{d.finca}</td>
+                        <td className="px-2 py-1.5 text-amber-800">{d.fecha}</td>
+                        <td className="px-2 py-1.5 text-amber-800">{d.marca}</td>
+                        <td className="px-2 py-1.5 text-right text-amber-800">{d.cantidadCajasExcel.toLocaleString('es')}</td>
+                        <td className="px-2 py-1.5 text-right text-amber-800">{d.cantidadCajasApp.toLocaleString('es')}</td>
+                        <td className="px-2 py-1.5 text-right text-amber-800">
+                          {d.cajas20kgExcel.toLocaleString('es', { maximumFractionDigits: 2 })}
+                        </td>
+                        <td className="px-2 py-1.5 text-right text-amber-800">
+                          {d.cajas20kgApp.toLocaleString('es', { maximumFractionDigits: 2 })}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {diferenciasItem && diferenciasItem.length === 0 && !comparandoItem && (
+        <p className="mt-3 text-xs text-green-700">
+          Diferencias de cajas 20kg línea por línea: todo coincide exactamente.
         </p>
       )}
 
