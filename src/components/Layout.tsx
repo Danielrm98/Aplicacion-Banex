@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { NavLink, Outlet } from 'react-router-dom'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { supabase } from '../lib/supabaseClient'
 import { usePerfil } from '../lib/usePerfil'
 import { useColaSincronizacion } from '../lib/useColaSincronizacion'
@@ -52,6 +52,9 @@ export default function Layout() {
   const { perfil } = usePerfil()
   const items = itemsVisibles(perfil?.rol)
   const { pendientes, sincronizando, sincronizarAhora } = useColaSincronizacion()
+  // En Inicio (la landing gerencial) ya están todos los menús como accesos
+  // rápidos, así que el menú lateral sobra ahí — se oculta solo en esa ruta.
+  const esInicio = useLocation().pathname === '/'
 
   // En escritorio se recuerda si el menú queda expandido (con etiquetas) o
   // reducido a solo íconos; en celular siempre arranca cerrado (el ancho de
@@ -86,25 +89,31 @@ export default function Layout() {
             {/* Dos botones (uno por tamaño de pantalla) en vez de uno solo con
                 una condición combinada: así cada uno refleja únicamente su
                 propio estado (el menú se abre distinto en celular que en
-                escritorio) sin tener que detectar el ancho de pantalla en JS. */}
-            <button
-              type="button"
-              onClick={alternarMenu}
-              aria-label={abiertoMovil ? 'Contraer menú' : 'Expandir menú'}
-              aria-expanded={abiertoMovil}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-black/10 text-banex-50 transition-colors hover:bg-black/20 sm:hidden"
-            >
-              <span className={`inline-block text-sm transition-transform duration-200 ${abiertoMovil ? '' : 'rotate-180'}`}>◀</span>
-            </button>
-            <button
-              type="button"
-              onClick={alternarMenu}
-              aria-label={expandido ? 'Contraer menú' : 'Expandir menú'}
-              aria-expanded={expandido}
-              className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full bg-black/10 text-banex-50 transition-colors hover:bg-black/20 sm:flex"
-            >
-              <span className={`inline-block text-sm transition-transform duration-200 ${expandido ? '' : 'rotate-180'}`}>◀</span>
-            </button>
+                escritorio) sin tener que detectar el ancho de pantalla en JS.
+                En Inicio no hay menú lateral que expandir/contraer, así que
+                no tiene sentido mostrarlos ahí. */}
+            {!esInicio && (
+              <>
+                <button
+                  type="button"
+                  onClick={alternarMenu}
+                  aria-label={abiertoMovil ? 'Contraer menú' : 'Expandir menú'}
+                  aria-expanded={abiertoMovil}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-black/10 text-banex-50 transition-colors hover:bg-black/20 sm:hidden"
+                >
+                  <span className={`inline-block text-sm transition-transform duration-200 ${abiertoMovil ? '' : 'rotate-180'}`}>◀</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={alternarMenu}
+                  aria-label={expandido ? 'Contraer menú' : 'Expandir menú'}
+                  aria-expanded={expandido}
+                  className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full bg-black/10 text-banex-50 transition-colors hover:bg-black/20 sm:flex"
+                >
+                  <span className={`inline-block text-sm transition-transform duration-200 ${expandido ? '' : 'rotate-180'}`}>◀</span>
+                </button>
+              </>
+            )}
             <img
               src={BANEX_LOGO_URL}
               alt="BANEX S.A."
@@ -141,7 +150,7 @@ export default function Layout() {
       )}
 
       <div className="flex items-stretch">
-        {abiertoMovil && (
+        {!esInicio && abiertoMovil && (
           <div
             onClick={() => setAbiertoMovil(false)}
             aria-hidden="true"
@@ -149,33 +158,35 @@ export default function Layout() {
           />
         )}
 
-        <aside
-          className={`fixed top-[57px] bottom-0 left-0 z-20 w-64 transform border-r border-gray-200 bg-white transition-transform duration-200 sm:static sm:z-0 sm:top-auto sm:bottom-auto sm:shrink-0 sm:translate-x-0 sm:transition-[width] ${
-            abiertoMovil ? 'translate-x-0 shadow-xl' : '-translate-x-full'
-          } ${expandido ? 'sm:w-60' : 'sm:w-14'}`}
-        >
-          <nav className="flex h-full flex-col overflow-y-auto py-3">
-            {items.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                title={item.label}
-                onClick={() => setAbiertoMovil(false)}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 px-4 py-2.5 text-sm font-medium transition-colors ${
-                    isActive
-                      ? 'border-r-2 border-banex-600 bg-banex-50 text-banex-800'
-                      : 'border-r-2 border-transparent text-gray-600 hover:bg-gray-50'
-                  }`
-                }
-              >
-                <span className="shrink-0 text-base">{item.icon}</span>
-                <span className={expandido ? 'inline' : 'sm:hidden'}>{item.label}</span>
-              </NavLink>
-            ))}
-          </nav>
-        </aside>
+        {!esInicio && (
+          <aside
+            className={`fixed top-[57px] bottom-0 left-0 z-20 w-64 transform border-r border-gray-200 bg-white transition-transform duration-200 sm:static sm:z-0 sm:top-auto sm:bottom-auto sm:shrink-0 sm:translate-x-0 sm:transition-[width] ${
+              abiertoMovil ? 'translate-x-0 shadow-xl' : '-translate-x-full'
+            } ${expandido ? 'sm:w-60' : 'sm:w-14'}`}
+          >
+            <nav className="flex h-full flex-col overflow-y-auto py-3">
+              {items.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  title={item.label}
+                  onClick={() => setAbiertoMovil(false)}
+                  className={({ isActive }) =>
+                    `flex items-center gap-3 px-4 py-2.5 text-sm font-medium transition-colors ${
+                      isActive
+                        ? 'border-r-2 border-banex-600 bg-banex-50 text-banex-800'
+                        : 'border-r-2 border-transparent text-gray-600 hover:bg-gray-50'
+                    }`
+                  }
+                >
+                  <span className="shrink-0 text-base">{item.icon}</span>
+                  <span className={expandido ? 'inline' : 'sm:hidden'}>{item.label}</span>
+                </NavLink>
+              ))}
+            </nav>
+          </aside>
+        )}
 
         <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 sm:py-8">
           <div className="mx-auto max-w-6xl">
