@@ -6,6 +6,7 @@ import {
   procesarLibroRegistroHistorico,
   guardarImportacionRegistroHistorico,
   calcularCajasExcelPorFincaSemana,
+  calcularCajas20kgExcelPorMarca,
   type ResultadoImportacionRegistro,
 } from '../lib/importarRegistroHistoricoExcel'
 import type { Referencia } from '../types/produccion'
@@ -126,6 +127,13 @@ interface ComparacionCajas {
   diferencia: number
 }
 
+interface ComparacionMarca {
+  marca: string
+  cajasExcel: number
+  cajasApp: number
+  diferencia: number
+}
+
 // Trae, por finca+semana, el total de cantidad_cajas ya guardado en
 // produccion_items (sumando todas las líneas de todos los registros de esa
 // finca+semana, sea cual sea el origen: importación histórica o capturado a
@@ -146,6 +154,29 @@ async function traerCajasAppPorFincaSemana(): Promise<Map<string, number>> {
       const clave = `${fila.finca}|${fila.semana}`
       const cajasFila = (fila.items ?? []).reduce((s, it) => s + it.cantidad_cajas, 0)
       mapa.set(clave, (mapa.get(clave) ?? 0) + cajasFila)
+    }
+    if (!data || data.length < tamanoPagina) break
+    desde += tamanoPagina
+  }
+  return mapa
+}
+
+// Trae, por marca (referencia), el total de cajas_20kg ya guardado en
+// produccion_items — solo lectura, para comparar contra el Excel y
+// encontrar en qué marca está cualquier diferencia de cajas 20kg.
+async function traerCajas20kgAppPorMarca(): Promise<Map<string, number>> {
+  const mapa = new Map<string, number>()
+  const tamanoPagina = 1000
+  let desde = 0
+  for (;;) {
+    const { data, error } = await supabase
+      .from('produccion_items')
+      .select('referencia, cajas_20kg')
+      .order('id')
+      .range(desde, desde + tamanoPagina - 1)
+    if (error) throw new Error(`No se pudo leer produccion_items: ${error.message}`)
+    for (const fila of data ?? []) {
+      mapa.set(fila.referencia, (mapa.get(fila.referencia) ?? 0) + fila.cajas_20kg)
     }
     if (!data || data.length < tamanoPagina) break
     desde += tamanoPagina
@@ -252,6 +283,8 @@ export default function ImportarRegistroHistoricoTab({
   const [cargandoDetalle, setCargandoDetalle] = useState(false)
   const [comparacion, setComparacion] = useState<ComparacionCajas[] | null>(null)
   const [comparando, setComparando] = useState(false)
+  const [comparacionMarca, setComparacionMarca] = useState<ComparacionMarca[] | null>(null)
+  const [comparandoMarca, setComparandoMarca] = useState(false)
   const [comparacionAlias, setComparacionAlias] = useState<GrupoAliasComparado[] | null>(null)
   const [verificandoAlias, setVerificandoAlias] = useState(false)
   const [borrandoAlias, setBorrandoAlias] = useState(false)
@@ -314,6 +347,7 @@ export default function ImportarRegistroHistoricoTab({
     setDuplicados([])
     setDetalleDuplicados([])
     setComparacion(null)
+    setComparacionMarca(null)
     setNombreArchivo(file.name)
 
     if (!file.name.toLowerCase().endsWith('.xlsx')) {
@@ -365,6 +399,38 @@ export default function ImportarRegistroHistoricoTab({
         })
         .catch((err) => setError(err instanceof Error ? err.message : 'No se pudo comparar cajas Excel vs app.'))
         .finally(() => setComparando(false))
+
+      // Misma idea, pero de cajas 20kg por marca: para encontrar en qué
+      // referencia está cualquier diferencia de cajas 20kg (solo lectura).
+      setComparandoMarca(true)
+      Promise.all([
+        Promise.resolve(calcularCajas20kgExcelPorMarca(workbook, referenciasValidas)),
+        traerCajas20kgAppPorMarca(),
+      ])
+        .then(([{ porMarca, sinMatch }, cajasApp]) => {
+          const marcas = new Set<string>()
+          const excelMap = new Map<string, number>()
+          for (const m of porMarca) {
+            excelMap.set(m.marca, m.cajas20kg)
+            marcas.add(m.marca)
+          }
+          for (const marca of cajasApp.keys()) marcas.add(marca)
+
+          const filas: ComparacionMarca[] = [...marcas].map((marca) => {
+            const cajasExcelVal = excelMap.get(marca) ?? 0
+            const cajasAppVal = cajasApp.get(marca) ?? 0
+            return { marca, cajasExcel: cajasExcelVal, cajasApp: cajasAppVal, diferencia: cajasAppVal - cajasExcelVal }
+          })
+          for (const s of sinMatch) {
+            filas.push({ marca: `${s.texto} (sin match en catálogo)`, cajasExcel: s.cajas20kg, cajasApp: 0, diferencia: -s.cajas20kg })
+          }
+          const conDiferencia = filas
+            .filter((f) => Math.abs(f.diferencia) > 0.01)
+            .sort((a, b) => Math.abs(b.diferencia) - Math.abs(a.diferencia))
+          setComparacionMarca(conDiferencia)
+        })
+        .catch((err) => setError(err instanceof Error ? err.message : 'No se pudo comparar cajas 20kg Excel vs app.'))
+        .finally(() => setComparandoMarca(false))
     } catch (err) {
       setError(
         err instanceof Error
@@ -648,6 +714,58 @@ export default function ImportarRegistroHistoricoTab({
       {comparacion && comparacion.length === 0 && !comparando && (
         <p className="mt-3 text-xs text-green-700">
           Comparación de cajas Excel vs app por finca+semana: todo coincide exactamente.
+        </p>
+      )}
+
+      {(comparandoMarca || (comparacionMarca && comparacionMarca.length > 0)) && (
+        <div className="mt-3 rounded-xl border border-gray-100 bg-white shadow-sm p-4">
+          <SectionHeading>Comparación de cajas 20kg — Excel vs app, por marca</SectionHeading>
+          <p className="mb-2 text-sm text-gray-600">
+            Solo lectura, no cambia nada. Suma "Cajas 20kg Reales" de todo "BD Producción Diaria" por marca
+            (referencia, normalizada contra el catálogo igual que hace la importación) y lo compara contra lo ya
+            guardado en produccion_items para esa misma marca. Solo se listan las marcas donde NO coinciden,
+            ordenadas de mayor a menor diferencia.
+          </p>
+          {comparandoMarca && <p className="text-xs text-gray-500">Comparando...</p>}
+          {comparacionMarca && comparacionMarca.length > 0 && (
+            <div className="max-h-80 overflow-y-auto rounded-lg border border-gray-100">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-gray-200 bg-gray-50 text-left text-gray-500">
+                    <th className="px-3 py-2 font-medium">Marca</th>
+                    <th className="px-2 py-2 text-right font-medium">Cajas 20kg Excel</th>
+                    <th className="px-2 py-2 text-right font-medium">Cajas 20kg app</th>
+                    <th className="px-2 py-2 text-right font-medium">Diferencia</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {comparacionMarca.map((c) => (
+                    <tr key={c.marca} className="border-b border-gray-100">
+                      <td className="px-3 py-1.5 font-medium text-gray-900">{c.marca}</td>
+                      <td className="px-2 py-1.5 text-right text-gray-700">
+                        {c.cajasExcel.toLocaleString('es', { maximumFractionDigits: 2 })}
+                      </td>
+                      <td className="px-2 py-1.5 text-right text-gray-700">
+                        {c.cajasApp.toLocaleString('es', { maximumFractionDigits: 2 })}
+                      </td>
+                      <td
+                        className={`px-2 py-1.5 text-right font-medium ${c.diferencia > 0 ? 'text-red-600' : 'text-amber-600'}`}
+                      >
+                        {c.diferencia > 0 ? '+' : ''}
+                        {c.diferencia.toLocaleString('es', { maximumFractionDigits: 2 })}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {comparacionMarca && comparacionMarca.length === 0 && !comparandoMarca && (
+        <p className="mt-3 text-xs text-green-700">
+          Comparación de cajas 20kg Excel vs app por marca: todo coincide exactamente.
         </p>
       )}
 

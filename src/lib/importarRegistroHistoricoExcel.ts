@@ -391,6 +391,70 @@ export function calcularCajasExcelPorFincaSemana(
   })
 }
 
+export interface Cajas20kgExcelPorMarca {
+  marca: string
+  cajas20kg: number
+}
+
+export interface ResultadoCajas20kgExcel {
+  porMarca: Cajas20kgExcelPorMarca[]
+  sinMatch: { texto: string; cajas20kg: number }[]
+}
+
+/**
+ * Suma, por marca (referencia ya normalizada contra el catálogo), las
+ * "Cajas 20kg Reales" de TODA la hoja "BD Producción Diaria" — sin filtrar
+ * por si ese día ya existe en la app. Mismo criterio de cajas_20kg que usa
+ * `procesarLibroRegistroHistorico`: se toma el valor del Excel tal cual, y
+ * solo si esa celda viene vacía se calcula cajas procesadas × factor de
+ * conversión del catálogo. Solo lectura, para comparar contra
+ * produccion_items y encontrar en qué marca está cualquier diferencia.
+ */
+export function calcularCajas20kgExcelPorMarca(
+  workbook: ExcelJS.Workbook,
+  referenciasValidas: Referencia[],
+): ResultadoCajas20kgExcel {
+  const mapaReferencias = new Map<string, Referencia>()
+  for (const r of referenciasValidas) {
+    mapaReferencias.set(claveMarca(r.marca), r)
+    mapaReferencias.set(claveMarca(marcaBase(r.marca)), r)
+  }
+  const sheetItems = workbook.getWorksheet(HOJA_ITEMS)
+  if (!sheetItems) throw new Error(`No se encontró la hoja "${HOJA_ITEMS}" en el archivo.`)
+
+  const totalesPorMarca = new Map<string, number>()
+  const totalesSinMatch = new Map<string, number>()
+  for (let fila = FILA_INICIO_DATOS; fila <= sheetItems.rowCount; fila++) {
+    const row = sheetItems.getRow(fila)
+    const anio = valorNumero(row.getCell(COL_I_ANIO).value)
+    const semanaExcel = valorNumero(row.getCell(COL_I_SEMANA).value)
+    if (anio === null || semanaExcel === null) continue
+
+    const cantidadCajasExcel = valorNumero(row.getCell(COL_I_CAJAS_PROCESADAS).value)
+    if (cantidadCajasExcel === null) continue
+    const cantidadCajas = Math.round(cantidadCajasExcel)
+    if (cantidadCajas <= 0) continue
+
+    const textoReferencia = valorTexto(row.getCell(COL_I_REFERENCIA).value).trim()
+    const referencia =
+      mapaReferencias.get(claveMarca(textoReferencia)) ?? mapaReferencias.get(claveMarca(marcaBase(textoReferencia))) ?? null
+
+    const cajas20kg = valorNumero(row.getCell(COL_I_CAJAS_20KG).value) ?? cantidadCajas * (referencia?.factor_conversion ?? 0)
+
+    if (!referencia) {
+      if (textoReferencia) totalesSinMatch.set(textoReferencia, (totalesSinMatch.get(textoReferencia) ?? 0) + cajas20kg)
+      continue
+    }
+
+    totalesPorMarca.set(referencia.marca, (totalesPorMarca.get(referencia.marca) ?? 0) + cajas20kg)
+  }
+
+  return {
+    porMarca: [...totalesPorMarca.entries()].map(([marca, cajas20kg]) => ({ marca, cajas20kg })),
+    sinMatch: [...totalesSinMatch.entries()].map(([texto, cajas20kg]) => ({ texto, cajas20kg })),
+  }
+}
+
 export async function leerLibroExcelRegistro(file: File): Promise<ExcelJS.Workbook> {
   const buffer = await file.arrayBuffer()
   const workbook = new ExcelJS.Workbook()
