@@ -52,27 +52,48 @@ async function traerFincaFechaExistentes(): Promise<FincaFechaExistentes> {
   return { claves: new Set(conteo.keys()), duplicados }
 }
 
-type FilaProduccionConItems = Record<string, unknown> & {
+interface FilaDuplicado {
   id: string
   created_at: string
-  items: (Record<string, unknown> & { id: string; produccion_id: string; created_at: string })[] | null
+  fecha: string
+  area_recorrida: number | null
+  hora_finalizacion: string | null
+  notas: string | null
+  grado_semana_7: number | null
+  grado_semana_8: number | null
+  grado_semana_9: number | null
+  grado_semana_10: number | null
+  grado_semana_11: number | null
+  grado_semana_12: number | null
 }
 
-function firmaFila(fila: FilaProduccionConItems): string {
-  const { id, user_id, created_at, items, ...resto } = fila
-  void id
-  void user_id
-  void created_at
-  const itemsFirma = (items ?? [])
-    .map(({ id: itemId, produccion_id, created_at: itemCreatedAt, ...restoItem }) => {
-      void itemId
-      void produccion_id
-      void itemCreatedAt
-      return restoItem
-    })
-    .sort((a, b) => String(a.referencia).localeCompare(String(b.referencia)))
-  return JSON.stringify(resto) + '|' + JSON.stringify(itemsFirma)
+// La importación histórica siempre deja estos campos en null (el Excel no
+// trae ese detalle por día) — una fila con todos estos en null y creada
+// muchos días después de su propia fecha (se "capturó" recién cuando se
+// corrió la importación, no el día que pasó) es casi con certeza la fila
+// que insertó la importación, nunca la que capturó un operario a mano el
+// mismo día real.
+function esFilaDeImportacion(fila: FilaDuplicado): boolean {
+  return (
+    fila.area_recorrida === null &&
+    fila.hora_finalizacion === null &&
+    fila.notas === null &&
+    fila.grado_semana_7 === null &&
+    fila.grado_semana_8 === null &&
+    fila.grado_semana_9 === null &&
+    fila.grado_semana_10 === null &&
+    fila.grado_semana_11 === null &&
+    fila.grado_semana_12 === null
+  )
 }
+
+function diasEntreCreacionYFecha(fila: FilaDuplicado): number {
+  const fecha = new Date(`${fila.fecha}T00:00:00Z`).getTime()
+  const creado = new Date(fila.created_at).getTime()
+  return (creado - fecha) / (1000 * 60 * 60 * 24)
+}
+
+const UMBRAL_DIAS_IMPORTACION = 20
 
 interface ResultadoLimpiezaDuplicados {
   borrados: number
@@ -89,30 +110,36 @@ async function limpiarDuplicados(
   for (const { finca, fecha } of duplicados) {
     const { data, error } = await supabase
       .from('producciones')
-      .select('*, items:produccion_items(*)')
+      .select(
+        'id, created_at, fecha, area_recorrida, hora_finalizacion, notas, grado_semana_7, grado_semana_8, grado_semana_9, grado_semana_10, grado_semana_11, grado_semana_12',
+      )
       .eq('finca', finca)
       .eq('fecha', fecha)
-      .order('created_at', { ascending: true })
     if (error) throw new Error(`No se pudo leer ${finca} ${fecha}: ${error.message}`)
-    const filas = (data ?? []) as FilaProduccionConItems[]
+    const filas = (data ?? []) as FilaDuplicado[]
     if (filas.length < 2) continue
 
-    const [primera, ...resto] = filas
-    const firmaPrimera = firmaFila(primera)
-    const todasIguales = resto.every((fila) => firmaFila(fila) === firmaPrimera)
+    const candidatosImportacion = filas.filter(
+      (fila) => esFilaDeImportacion(fila) && diasEntreCreacionYFecha(fila) > UMBRAL_DIAS_IMPORTACION,
+    )
+    const resto = filas.filter((fila) => !candidatosImportacion.includes(fila))
 
-    if (!todasIguales) {
+    if (candidatosImportacion.length === 0 || resto.length !== 1) {
       pendientesRevision.push({ finca, fecha })
-      onProgreso(`${finca} — ${fecha}: los registros duplicados NO son idénticos, se dejó para revisión manual.`)
+      onProgreso(
+        `${finca} — ${fecha}: no se pudo distinguir con certeza cuál registro es el de la importación, se dejó para revisión manual.`,
+      )
       continue
     }
 
-    for (const fila of resto) {
+    for (const fila of candidatosImportacion) {
       const { error: errorBorrar } = await supabase.from('producciones').delete().eq('id', fila.id)
       if (errorBorrar) throw new Error(`No se pudo borrar ${finca} ${fecha}: ${errorBorrar.message}`)
       borrados++
     }
-    onProgreso(`${finca} — ${fecha}: se borró ${resto.length} registro(s) duplicado(s) idéntico(s), se dejó uno.`)
+    onProgreso(
+      `${finca} — ${fecha}: se borró ${candidatosImportacion.length} registro(s) de la importación, se dejó el capturado a mano en la app.`,
+    )
   }
 
   return { borrados, pendientesRevision }
@@ -143,7 +170,7 @@ export default function ImportarRegistroHistoricoTab({
   async function borrarDuplicados() {
     if (
       !confirm(
-        `¿Borrar los duplicados de ${duplicados.length} finca+fecha? Solo se borra una copia cuando las dos son idénticas (no se pierde información); si difieren, se deja intacto para revisar a mano. No se puede deshacer.`,
+        `¿Borrar los duplicados de ${duplicados.length} finca+fecha? Solo se borra la copia que metió la importación (identificada porque le faltan datos que solo se llenan a mano y se creó mucho después de la fecha real) — el registro capturado a mano en la app se deja intacto. Si no se puede distinguir con certeza cuál es cuál, se deja para revisar a mano. No se puede deshacer.`,
       )
     )
       return
@@ -280,9 +307,10 @@ export default function ImportarRegistroHistoricoTab({
       {duplicados.length > 0 && (
         <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3">
           <p className="text-sm font-medium text-red-800">
-            ⚠️ Hay {duplicados.length.toLocaleString('es')} finca+fecha con más de un registro guardado en la app
-            (normalmente por haber confirmado una importación dos veces con una vista previa vieja). Esto infla los
-            totales de Reportes. Hay que borrar el duplicado antes de seguir importando:
+            ⚠️ Hay {duplicados.length.toLocaleString('es')} finca+fecha con más de un registro guardado en la app:
+            un día que ya tenía un registro capturado a mano en la app, y que la importación insertó de nuevo en vez
+            de reconocerlo como ya existente. Esto infla los totales de Reportes. Hay que borrar la copia de la
+            importación antes de seguir importando:
           </p>
           <ul className="mt-2 max-h-32 space-y-0.5 overflow-y-auto text-xs text-red-700">
             {duplicados.map((d) => (
@@ -296,11 +324,12 @@ export default function ImportarRegistroHistoricoTab({
             disabled={limpiando}
             className="mt-3 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-red-700 disabled:opacity-50"
           >
-            {limpiando ? 'Borrando...' : 'Borrar duplicados idénticos'}
+            {limpiando ? 'Borrando...' : 'Borrar las copias de la importación'}
           </button>
           <p className="mt-1 text-xs text-red-600">
-            Solo borra una copia cuando las dos son exactamente iguales (no se pierde información); si difieren, se
-            deja para revisar a mano en Historial.
+            Borra solo la copia que metió la importación (le faltan datos que solo se llenan a mano y se creó mucho
+            después de la fecha real); el registro capturado a mano en la app se deja intacto. Si no se puede
+            distinguir con certeza, se deja para revisar a mano en Historial.
           </p>
           {progresoLimpieza.length > 0 && (
             <ul className="mt-2 space-y-0.5 text-xs text-red-700">
@@ -315,8 +344,8 @@ export default function ImportarRegistroHistoricoTab({
       {pendientesRevision.length > 0 && (
         <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
           <p className="text-sm font-medium text-amber-800">
-            Estos duplicados NO son idénticos entre sí — revísalos a mano en Historial, no se borraron
-            automáticamente:
+            No se pudo distinguir con certeza cuál copia es la de la importación — revísalos a mano en Historial, no
+            se borraron automáticamente:
           </p>
           <ul className="mt-2 space-y-0.5 text-xs text-amber-700">
             {pendientesRevision.map((d) => (
