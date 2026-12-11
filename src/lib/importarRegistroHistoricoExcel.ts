@@ -136,16 +136,20 @@ export interface ResumenPorFincaImportada {
   finca: string
   dias: number
   items: number
+  cajas: number
 }
 
 export interface ResultadoImportacionRegistro {
   porFinca: ResumenPorFincaImportada[]
   gruposNuevos: GrupoRegistroImportado[]
+  totalCajasNuevas: number
   diasOmitidosPorExistente: number
   fincasOmitidas: string[]
   diasNoReconocidos: number
   referenciasOmitidas: string[]
+  cajasReferenciasOmitidas: number
   itemsSinEncabezado: number
+  cajasSinEncabezado: number
   itemsDeDiaExistente: number
 }
 
@@ -232,7 +236,9 @@ export function procesarLibroRegistroHistorico(
 
   // --- BD Producción Diaria: las líneas de cajas de cada header ya aceptado ---
   let itemsSinEncabezado = 0
+  let cajasSinEncabezado = 0
   let itemsDeDiaExistente = 0
+  let cajasReferenciasOmitidas = 0
   for (let fila = FILA_INICIO_DATOS; fila <= sheetItems.rowCount; fila++) {
     const row = sheetItems.getRow(fila)
     const anio = valorNumero(row.getCell(COL_I_ANIO).value)
@@ -247,18 +253,6 @@ export function procesarLibroRegistroHistorico(
     const fecha = fechaDeFila(anio, semana, diaTexto)
     if (!fecha) continue
 
-    const clave = `${finca}|${fecha}`
-    const grupo = grupos.get(clave)
-    if (!grupo) {
-      // O ya existía en la app (se dejó fuera a propósito: estas líneas NO
-      // se pierden, son del registro que ya está guardado), o no vino en "BD
-      // Racimos Diario" para empezar — se cuentan por separado para que la
-      // vista previa no mezcle "esperado" con "raro".
-      if (clavesYaExistentesVistas.has(clave)) itemsDeDiaExistente++
-      else itemsSinEncabezado++
-      continue
-    }
-
     // `cantidad_cajas` es entera en la base de datos; el Excel a veces trae
     // decimales cuando un mismo viaje se reparte entre varias fincas.
     const cantidadCajasExcel = valorNumero(row.getCell(COL_I_CAJAS_PROCESADAS).value)
@@ -266,10 +260,32 @@ export function procesarLibroRegistroHistorico(
     const cantidadCajas = Math.round(cantidadCajasExcel)
     if (cantidadCajas <= 0) continue
 
+    // La referencia se valida SIEMPRE, sea o no un día nuevo — si no, un día
+    // que ya se importó antes nunca vuelve a revisarse en una re-subida
+    // posterior, y un problema real de catálogo (una marca que al
+    // catálogo vivo de Supabase le falte, por ejemplo) quedaría escondido
+    // para siempre detrás de "ya existe".
     const textoReferencia = valorTexto(row.getCell(COL_I_REFERENCIA).value).trim()
     const referencia = mapaReferencias.get(claveMarca(textoReferencia)) ?? mapaReferencias.get(claveMarca(marcaBase(textoReferencia))) ?? null
     if (!referencia) {
       if (textoReferencia) referenciasOmitidas.add(textoReferencia)
+      cajasReferenciasOmitidas += cantidadCajas
+      continue
+    }
+
+    const clave = `${finca}|${fecha}`
+    const grupo = grupos.get(clave)
+    if (!grupo) {
+      // O ya existía en la app (se dejó fuera a propósito: estas líneas NO
+      // se pierden, son del registro que ya está guardado), o no vino en "BD
+      // Racimos Diario" para empezar — se cuentan por separado para que la
+      // vista previa no mezcle "esperado" con "raro".
+      if (clavesYaExistentesVistas.has(clave)) {
+        itemsDeDiaExistente++
+      } else {
+        itemsSinEncabezado++
+        cajasSinEncabezado += cantidadCajas
+      }
       continue
     }
 
@@ -286,21 +302,28 @@ export function procesarLibroRegistroHistorico(
 
   const gruposNuevos = [...grupos.values()]
   const porFincaMap = new Map<string, ResumenPorFincaImportada>()
+  let totalCajasNuevas = 0
   for (const g of gruposNuevos) {
-    const r = porFincaMap.get(g.finca) ?? { finca: g.finca, dias: 0, items: 0 }
+    const r = porFincaMap.get(g.finca) ?? { finca: g.finca, dias: 0, items: 0, cajas: 0 }
+    const cajasDia = g.items.reduce((s, it) => s + it.cantidad_cajas, 0)
     r.dias++
     r.items += g.items.length
+    r.cajas += cajasDia
+    totalCajasNuevas += cajasDia
     porFincaMap.set(g.finca, r)
   }
 
   return {
     porFinca: [...porFincaMap.values()].sort((a, b) => a.finca.localeCompare(b.finca)),
     gruposNuevos,
+    totalCajasNuevas,
     diasOmitidosPorExistente,
     fincasOmitidas: [...fincasOmitidas],
     diasNoReconocidos,
     referenciasOmitidas: [...referenciasOmitidas],
+    cajasReferenciasOmitidas,
     itemsSinEncabezado,
+    cajasSinEncabezado,
     itemsDeDiaExistente,
   }
 }

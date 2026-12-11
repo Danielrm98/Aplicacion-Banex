@@ -160,9 +160,9 @@ export default function ImportarRegistroHistoricoTab({
           <SectionHeading>Vista previa — {nombreArchivo}</SectionHeading>
           <p className="mb-3 text-sm text-gray-600">
             {totalDias.toLocaleString('es')} día(s) nuevo(s) por registrar, con {totalItems.toLocaleString('es')} línea(s)
-            de cajas, en {resultado.porFinca.length} finca(s). {resultado.diasOmitidosPorExistente.toLocaleString('es')}{' '}
-            día(s) del Excel ya tenían un registro guardado y se dejaron intactos. Revisa que los números cuadren antes
-            de confirmar.
+            de cajas ({resultado.totalCajasNuevas.toLocaleString('es')} cajas en total), en {resultado.porFinca.length}{' '}
+            finca(s). {resultado.diasOmitidosPorExistente.toLocaleString('es')} día(s) del Excel ya tenían un registro
+            guardado y se dejaron intactos. Revisa que los números cuadren antes de confirmar.
           </p>
           <div className="max-h-64 overflow-y-auto rounded-lg border border-gray-100">
             <table className="w-full text-sm">
@@ -171,6 +171,7 @@ export default function ImportarRegistroHistoricoTab({
                   <th className="px-3 py-2 font-medium">Finca</th>
                   <th className="px-2 py-2 text-right font-medium">Días nuevos</th>
                   <th className="px-2 py-2 text-right font-medium">Líneas de cajas</th>
+                  <th className="px-2 py-2 text-right font-medium">Cajas</th>
                 </tr>
               </thead>
               <tbody>
@@ -179,6 +180,7 @@ export default function ImportarRegistroHistoricoTab({
                     <td className="px-3 py-1.5 font-medium text-gray-900">{f.finca}</td>
                     <td className="px-2 py-1.5 text-right text-gray-700">{f.dias.toLocaleString('es')}</td>
                     <td className="px-2 py-1.5 text-right text-gray-700">{f.items.toLocaleString('es')}</td>
+                    <td className="px-2 py-1.5 text-right text-gray-700">{f.cajas.toLocaleString('es')}</td>
                   </tr>
                 ))}
               </tbody>
@@ -192,7 +194,9 @@ export default function ImportarRegistroHistoricoTab({
           )}
           {resultado.referenciasOmitidas.length > 0 && (
             <p className="mt-2 text-xs text-amber-700">
-              Referencias del Excel que no coinciden con ninguna del catálogo: {resultado.referenciasOmitidas.join(', ')}
+              Referencias del Excel que no coinciden con ninguna del catálogo (
+              {resultado.cajasReferenciasOmitidas.toLocaleString('es')} cajas sin importar por esto):{' '}
+              {resultado.referenciasOmitidas.join(', ')}
             </p>
           )}
           {resultado.diasNoReconocidos > 0 && (
@@ -209,8 +213,9 @@ export default function ImportarRegistroHistoricoTab({
           )}
           {resultado.itemsSinEncabezado > 0 && (
             <p className="mt-2 text-xs text-amber-700">
-              {resultado.itemsSinEncabezado.toLocaleString('es')} línea(s) de cajas no tienen un día correspondiente en
-              "BD Racimos Diario" — revisa si ese día quedó sin fila en esa hoja.
+              {resultado.itemsSinEncabezado.toLocaleString('es')} línea(s) de cajas ({resultado.cajasSinEncabezado.toLocaleString('es')}{' '}
+              cajas) no tienen un día correspondiente en "BD Racimos Diario" — revisa si ese día quedó sin fila en esa
+              hoja.
             </p>
           )}
 
