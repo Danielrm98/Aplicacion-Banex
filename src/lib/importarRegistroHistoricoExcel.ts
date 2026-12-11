@@ -80,6 +80,16 @@ function valorNumero(v: ExcelJS.CellValue): number | null {
   return null
 }
 
+// Varias columnas del Excel que "deberían" ser enteras (racimos, canastillas,
+// recusados) a veces traen un número con decimales — el propio archivo
+// prorratea canastillas/racimos entre fincas cuando un mismo viaje se
+// reparte entre varias. Las columnas de la app son `integer`, así que hay
+// que redondear antes de guardar (y nunca mandar un negativo).
+function valorEntero(v: ExcelJS.CellValue): number {
+  const n = valorNumero(v)
+  return n === null ? 0 : Math.max(0, Math.round(n))
+}
+
 /**
  * Año+Semana+Día(nombre) -> fecha de calendario, con numeración ISO (mismo
  * criterio que ya usa toda la app). Hay 6 filas en todo el archivo (semana
@@ -206,15 +216,15 @@ export function procesarLibroRegistroHistorico(
       finca,
       fecha,
       semana: getIsoWeek(fecha),
-      racimos_semana_7: valorNumero(row.getCell(COLS_R_EDAD[7]).value) ?? 0,
-      racimos_semana_8: valorNumero(row.getCell(COLS_R_EDAD[8]).value) ?? 0,
-      racimos_semana_9: valorNumero(row.getCell(COLS_R_EDAD[9]).value) ?? 0,
-      racimos_semana_10: valorNumero(row.getCell(COLS_R_EDAD[10]).value) ?? 0,
-      racimos_semana_11: valorNumero(row.getCell(COLS_R_EDAD[11]).value) ?? 0,
-      racimos_semana_12: valorNumero(row.getCell(COLS_R_EDAD[12]).value) ?? 0,
-      racimos_recusados: valorNumero(row.getCell(COL_R_RECUSADOS).value) ?? 0,
-      canastillas: valorNumero(row.getCell(COL_R_CANASTILLAS).value) ?? 0,
-      fruta_no_vendida: valorNumero(row.getCell(COL_R_FRUTA_NO_VENDIDA).value) ?? 0,
+      racimos_semana_7: valorEntero(row.getCell(COLS_R_EDAD[7]).value),
+      racimos_semana_8: valorEntero(row.getCell(COLS_R_EDAD[8]).value),
+      racimos_semana_9: valorEntero(row.getCell(COLS_R_EDAD[9]).value),
+      racimos_semana_10: valorEntero(row.getCell(COLS_R_EDAD[10]).value),
+      racimos_semana_11: valorEntero(row.getCell(COLS_R_EDAD[11]).value),
+      racimos_semana_12: valorEntero(row.getCell(COLS_R_EDAD[12]).value),
+      racimos_recusados: valorEntero(row.getCell(COL_R_RECUSADOS).value),
+      canastillas: valorEntero(row.getCell(COL_R_CANASTILLAS).value),
+      fruta_no_vendida: valorEntero(row.getCell(COL_R_FRUTA_NO_VENDIDA).value),
       promedio_manos: valorNumero(row.getCell(COL_R_MANOS).value),
       items: [],
     })
@@ -249,8 +259,12 @@ export function procesarLibroRegistroHistorico(
       continue
     }
 
-    const cantidadCajas = valorNumero(row.getCell(COL_I_CAJAS_PROCESADAS).value)
-    if (cantidadCajas === null || cantidadCajas <= 0) continue
+    // `cantidad_cajas` es entera en la base de datos; el Excel a veces trae
+    // decimales cuando un mismo viaje se reparte entre varias fincas.
+    const cantidadCajasExcel = valorNumero(row.getCell(COL_I_CAJAS_PROCESADAS).value)
+    if (cantidadCajasExcel === null) continue
+    const cantidadCajas = Math.round(cantidadCajasExcel)
+    if (cantidadCajas <= 0) continue
 
     const textoReferencia = valorTexto(row.getCell(COL_I_REFERENCIA).value).trim()
     const referencia = mapaReferencias.get(claveMarca(textoReferencia)) ?? mapaReferencias.get(claveMarca(marcaBase(textoReferencia))) ?? null
