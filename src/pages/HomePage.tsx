@@ -10,8 +10,9 @@ import { BANEX_LOGO_URL } from '../lib/logo'
 import { useResumenGeneral, type RacimosPorEdad } from '../lib/useResumenGeneral'
 import { usePresupuestoSemana } from '../lib/usePresupuestoSemana'
 
-const FORMATO_ENTERO = new Intl.NumberFormat('es-CO')
-const FORMATO_PORCENTAJE = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 1 })
+const FORMATO_ENTERO = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 })
+const FORMATO_UN_DECIMAL = new Intl.NumberFormat('es-CO', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+const FORMATO_PORCENTAJE = new Intl.NumberFormat('es-CO', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 
 const EDADES_RACIMOS = [7, 8, 9, 10, 11, 12] as const
 const COLOR_POR_EDAD: Record<number, string> = {
@@ -210,14 +211,22 @@ export default function HomePage() {
           <TarjetaKpi
             titulo="Cumplimiento cajas 20kg"
             valor={cumplimientoCajas20kg !== null ? `${FORMATO_PORCENTAJE.format(cumplimientoCajas20kg)}%` : null}
-            detalle={cumplimientoCajas20kg !== null ? `Acumulado, semanas 1-${semana}` : undefined}
+            detalle={
+              cumplimientoCajas20kg !== null && resumen
+                ? `${FORMATO_ENTERO.format(resumen.cajas20kgAcumuladoAnio)} de ${FORMATO_ENTERO.format(cajasPresupuestadas)} cajas ppto.`
+                : undefined
+            }
             nota="Falta importar el presupuesto de cajas (Catálogo → Presupuesto)."
             badge={cumplimientoCajas20kg !== null ? { texto: cumplimientoCajas20kg >= 100 ? 'En meta' : 'Atención', tono: cumplimientoCajas20kg >= 100 ? 'bien' : 'atencion' } : undefined}
           />
           <TarjetaKpi
             titulo="Cumplimiento a cierre de año (cajas)"
             valor={cumplimientoCierreAnioCajas !== null ? `${FORMATO_PORCENTAJE.format(cumplimientoCierreAnioCajas)}%` : null}
-            detalle={cumplimientoCierreAnioCajas !== null ? 'Acumulado vs. presupuesto anual completo' : undefined}
+            detalle={
+              cumplimientoCierreAnioCajas !== null && resumen
+                ? `${FORMATO_ENTERO.format(resumen.cajas20kgAcumuladoAnio)} de ${FORMATO_ENTERO.format(cajasPresupuestadasAnioCompleto)} cajas ppto. proyectadas`
+                : undefined
+            }
             nota="Falta importar el presupuesto de cajas (Catálogo → Presupuesto)."
             badge={
               cumplimientoCierreAnioCajas !== null
@@ -228,7 +237,11 @@ export default function HomePage() {
           <TarjetaKpi
             titulo="Cumplimiento a cierre de año (cajas/ha)"
             valor={cumplimientoCierreAnioCajasHa !== null ? `${FORMATO_PORCENTAJE.format(cumplimientoCierreAnioCajasHa)}%` : null}
-            detalle={cumplimientoCierreAnioCajasHa !== null ? 'Acumulado vs. presupuesto anual completo' : undefined}
+            detalle={
+              cumplimientoCierreAnioCajasHa !== null && cajasHaReal !== null
+                ? `${FORMATO_UN_DECIMAL.format(cajasHaReal)} de ${FORMATO_UN_DECIMAL.format(cajasHaPresupuestadasAnioCompleto)} cajas/ha ppto. proyectadas`
+                : undefined
+            }
             nota="Falta importar el presupuesto de cajas/ha (Catálogo → Presupuesto)."
             badge={
               cumplimientoCierreAnioCajasHa !== null
@@ -239,7 +252,11 @@ export default function HomePage() {
           <TarjetaKpi
             titulo="Cumplimiento embolse"
             valor={cumplimientoEmbolse !== null ? `${FORMATO_PORCENTAJE.format(cumplimientoEmbolse)}%` : null}
-            detalle={cumplimientoEmbolse !== null ? `Racimos cosechados vs. presupuestados, semanas 1-${semana}` : undefined}
+            detalle={
+              cumplimientoEmbolse !== null && resumen
+                ? `${FORMATO_ENTERO.format(resumen.racimosAcumuladoAnio)} de ${FORMATO_ENTERO.format(racimosPresupuestados)} racimos ppto.`
+                : undefined
+            }
             nota="Falta importar el presupuesto de racimos (Catálogo → Presupuesto)."
             badge={cumplimientoEmbolse !== null ? { texto: cumplimientoEmbolse >= 100 ? 'En meta' : 'Atención', tono: cumplimientoEmbolse >= 100 ? 'bien' : 'atencion' } : undefined}
           />
