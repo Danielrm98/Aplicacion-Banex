@@ -29,9 +29,15 @@ async function traerFincaFechaExistentes(): Promise<FincaFechaExistentes> {
   const tamanoPagina = 1000
   let desde = 0
   for (;;) {
+    // Sin .order() la paginación con .range() no tiene un orden garantizado
+    // entre páginas — con la tabla ya pasando de 1000 filas, eso dejó una vez
+    // 18 finca+fecha que SÍ existían fuera de este Set, y la importación los
+    // insertó de nuevo pensando que eran días nuevos. 'id' como desempate
+    // estable evita que se repita.
     const { data, error } = await supabase
       .from('producciones')
       .select('finca, fecha')
+      .order('id')
       .range(desde, desde + tamanoPagina - 1)
     if (error) throw new Error(`No se pudo leer lo ya registrado: ${error.message}`)
     for (const fila of data ?? []) {
