@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { usePerfil } from '../lib/usePerfil'
 import { useFincas } from '../lib/useFincas'
@@ -6,6 +7,74 @@ import { itemsVisibles } from '../components/Layout'
 import { getIsoWeek } from '../lib/isoWeek'
 import { fechaLocalHoy } from '../lib/fechaLocal'
 import { BANEX_LOGO_URL } from '../lib/logo'
+import { useResumenGeneral, type RacimosPorEdad } from '../lib/useResumenGeneral'
+
+const FORMATO_ENTERO = new Intl.NumberFormat('es-CO')
+
+const EDADES_RACIMOS = [7, 8, 9, 10, 11, 12] as const
+const COLOR_POR_EDAD: Record<number, string> = {
+  7: 'bg-banex-200',
+  8: 'bg-banex-300',
+  9: 'bg-banex-400',
+  10: 'bg-banex-500',
+  11: 'bg-banex-600',
+  12: 'bg-banex-800',
+}
+
+function TarjetaKpi({
+  titulo,
+  valor,
+  detalle,
+  nota,
+  children,
+}: {
+  titulo: string
+  valor: string | null
+  detalle?: string
+  nota?: string
+  children?: ReactNode
+}) {
+  return (
+    <div className="flex flex-col rounded-xl border border-gray-100 bg-white p-4 shadow-sm">
+      <p className="text-xs font-semibold tracking-wide text-gray-500 uppercase">{titulo}</p>
+      {valor !== null ? (
+        <>
+          <p className="mt-1 text-2xl font-bold text-banex-900">{valor}</p>
+          {detalle && <p className="mt-0.5 text-xs text-gray-500">{detalle}</p>}
+        </>
+      ) : (
+        <>
+          <p className="mt-1 text-2xl font-bold text-gray-300">Sin datos</p>
+          {nota && <p className="mt-0.5 text-xs text-gray-400">{nota}</p>}
+        </>
+      )}
+      {children}
+    </div>
+  )
+}
+
+function DistribucionEdadRacimos({ porEdad, total }: { porEdad: RacimosPorEdad; total: number }) {
+  if (total <= 0) return null
+  return (
+    <div className="mt-3">
+      <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-gray-100">
+        {EDADES_RACIMOS.map((edad) => {
+          const porcentaje = (porEdad[edad] / total) * 100
+          if (porcentaje <= 0) return null
+          return <div key={edad} className={COLOR_POR_EDAD[edad]} style={{ width: `${porcentaje}%` }} title={`${edad} semanas: ${porcentaje.toFixed(1)}%`} />
+        })}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
+        {EDADES_RACIMOS.map((edad) => (
+          <span key={edad} className="flex items-center gap-1 text-[11px] text-gray-500">
+            <span className={`h-2 w-2 shrink-0 rounded-full ${COLOR_POR_EDAD[edad]}`} />
+            {edad} sem {((porEdad[edad] / total) * 100).toFixed(0)}%
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+}
 
 function saludoFormal(): string {
   const hora = new Date().getHours()
@@ -36,6 +105,7 @@ export default function HomePage() {
   const { perfil } = usePerfil()
   const { fincas } = useFincas()
   const { pendientes } = useColaSincronizacion()
+  const { resumen } = useResumenGeneral()
 
   const accesos = itemsVisibles(perfil?.rol).filter((item) => item.to !== '/')
   const fecha = new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
@@ -68,6 +138,36 @@ export default function HomePage() {
           ) : (
             <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">✓ Todo sincronizado</span>
           )}
+        </div>
+      </div>
+
+      <div className="mt-8">
+        <h2 className="text-lg font-bold text-banex-900">Resumen general</h2>
+        <p className="text-sm text-gray-500">Indicadores acumulados de todas las fincas. Los que aún no tienen fuente de datos se irán conectando más adelante.</p>
+
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <TarjetaKpi titulo="Cumplimiento cajas 20kg" valor={null} nota="Falta cargar el presupuesto (ppto) de cajas por finca." />
+          <TarjetaKpi titulo="Cumplimiento a cierre de año (cajas)" valor={null} nota="Falta cargar la proyección de cajas a cierre de año." />
+          <TarjetaKpi titulo="Cumplimiento a cierre de año (cajas/ha)" valor={null} nota="Falta cargar el presupuesto de cajas/ha a cierre de año." />
+          <TarjetaKpi titulo="Cumplimiento embolse" valor={null} nota="Falta cargar el presupuesto de bolsas por finca." />
+          <TarjetaKpi
+            titulo="Racimos cosechados"
+            valor={resumen ? FORMATO_ENTERO.format(resumen.racimosTotal) : null}
+            detalle={resumen ? 'Acumulado, todas las fincas' : undefined}
+          >
+            {resumen && <DistribucionEdadRacimos porEdad={resumen.racimosPorEdad} total={resumen.racimosTotal} />}
+          </TarjetaKpi>
+          <TarjetaKpi
+            titulo="Rechazo por calidad"
+            valor={null}
+            nota="El campo existe en la base, pero Registrar todavía no lo captura en ningún formulario."
+          />
+          <TarjetaKpi titulo="Rechazo por manejo" valor={null} nota="Todavía no hay un dato de cajas de manejo en la app." />
+          <TarjetaKpi
+            titulo="Cumplimiento plan semanal"
+            valor={null}
+            nota="Falta comparar lo producido contra el plan diario (aviso de corte)."
+          />
         </div>
       </div>
 
