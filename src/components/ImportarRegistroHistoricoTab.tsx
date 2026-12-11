@@ -201,10 +201,16 @@ export default function ImportarRegistroHistoricoTab({
               omitieron.
             </p>
           )}
+          {resultado.itemsDeDiaExistente > 0 && (
+            <p className="mt-2 text-xs text-gray-500">
+              {resultado.itemsDeDiaExistente.toLocaleString('es')} línea(s) de cajas son de días que ya tienen un
+              registro guardado en la app — no se pierden, siguen ahí, solo no se tocan de nuevo.
+            </p>
+          )}
           {resultado.itemsSinEncabezado > 0 && (
             <p className="mt-2 text-xs text-amber-700">
-              {resultado.itemsSinEncabezado.toLocaleString('es')} línea(s) de cajas sin un día correspondiente en "BD
-              Racimos Diario" (o de un día ya existente), se omitieron.
+              {resultado.itemsSinEncabezado.toLocaleString('es')} línea(s) de cajas no tienen un día correspondiente en
+              "BD Racimos Diario" — revisa si ese día quedó sin fila en esa hoja.
             </p>
           )}
 

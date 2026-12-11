@@ -136,6 +136,7 @@ export interface ResultadoImportacionRegistro {
   diasNoReconocidos: number
   referenciasOmitidas: string[]
   itemsSinEncabezado: number
+  itemsDeDiaExistente: number
 }
 
 /**
@@ -169,6 +170,7 @@ export function procesarLibroRegistroHistorico(
   const grupos = new Map<string, GrupoRegistroImportado>()
   const fincasOmitidas = new Set<string>()
   const referenciasOmitidas = new Set<string>()
+  const clavesYaExistentesVistas = new Set<string>()
   let diasOmitidosPorExistente = 0
   let diasNoReconocidos = 0
 
@@ -196,6 +198,7 @@ export function procesarLibroRegistroHistorico(
     const clave = `${finca}|${fecha}`
     if (fincaFechaExistentes.has(clave)) {
       diasOmitidosPorExistente++
+      clavesYaExistentesVistas.add(clave)
       continue
     }
 
@@ -219,6 +222,7 @@ export function procesarLibroRegistroHistorico(
 
   // --- BD Producción Diaria: las líneas de cajas de cada header ya aceptado ---
   let itemsSinEncabezado = 0
+  let itemsDeDiaExistente = 0
   for (let fila = FILA_INICIO_DATOS; fila <= sheetItems.rowCount; fila++) {
     const row = sheetItems.getRow(fila)
     const anio = valorNumero(row.getCell(COL_I_ANIO).value)
@@ -233,12 +237,15 @@ export function procesarLibroRegistroHistorico(
     const fecha = fechaDeFila(anio, semana, diaTexto)
     if (!fecha) continue
 
-    const grupo = grupos.get(`${finca}|${fecha}`)
+    const clave = `${finca}|${fecha}`
+    const grupo = grupos.get(clave)
     if (!grupo) {
-      // O ya existía en la app (se dejó fuera a propósito), o no vino en "BD
-      // Racimos Diario" para empezar — en ningún caso hay dónde colgar esta
-      // línea de cajas.
-      itemsSinEncabezado++
+      // O ya existía en la app (se dejó fuera a propósito: estas líneas NO
+      // se pierden, son del registro que ya está guardado), o no vino en "BD
+      // Racimos Diario" para empezar — se cuentan por separado para que la
+      // vista previa no mezcle "esperado" con "raro".
+      if (clavesYaExistentesVistas.has(clave)) itemsDeDiaExistente++
+      else itemsSinEncabezado++
       continue
     }
 
@@ -280,6 +287,7 @@ export function procesarLibroRegistroHistorico(
     diasNoReconocidos,
     referenciasOmitidas: [...referenciasOmitidas],
     itemsSinEncabezado,
+    itemsDeDiaExistente,
   }
 }
 
