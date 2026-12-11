@@ -10,6 +10,12 @@ export interface Filtros {
 }
 
 const CLAVE_CACHE_BASE = 'approban_cache_producciones'
+const TAMANO_PAGINA = 1000
+// Más alto que el límite por defecto: con el histórico ya cargado,
+// `producciones` supera ampliamente las 1000 filas por página de PostgREST,
+// así que sin filtro (o con un filtro amplio) esto puede necesitar varias
+// idas y vueltas.
+const LIMITE_MS = 20000
 
 // Se guarda una copia por cada combinación de filtros usada, así que el
 // Historial puede mostrar sin señal lo último que se vio con esos mismos
@@ -19,24 +25,52 @@ function claveCache(filtros: Filtros): string {
   return `${CLAVE_CACHE_BASE}_${JSON.stringify(filtros)}`
 }
 
+/** PostgREST solo devuelve 1000 filas por consulta por defecto — con el
+ * histórico importado, `producciones` ya supera eso de sobra. Sin paginar,
+ * un filtro amplio (o sin filtro) se quedaba calladamente con solo las 1000
+ * filas más recientes y subcontaba todo lo demás (cajas, racimos, etc.) en
+ * Reportes/Historial. El `.order('id')` extra es obligatorio: sin un
+ * segundo criterio de orden fijo, dos filas con la misma fecha podían caer
+ * en cualquier página y perderse o duplicarse entre una y otra. */
+async function traerTodasLasProducciones(filtros: Filtros): Promise<Produccion[]> {
+  const todas: Produccion[] = []
+  let desde = 0
+  for (;;) {
+    let query = supabase.from('producciones').select('*, items:produccion_items(*), transportes(*)')
+    if (filtros.semana) query = query.eq('semana', filtros.semana)
+    if (filtros.fecha) query = query.eq('fecha', filtros.fecha)
+    if (filtros.finca) query = query.eq('finca', filtros.finca)
+
+    const { data, error } = await query
+      .order('fecha', { ascending: false })
+      .order('id', { ascending: false })
+      .range(desde, desde + TAMANO_PAGINA - 1)
+    if (error) throw new Error(error.message)
+    todas.push(...((data ?? []) as unknown as Produccion[]))
+    if (!data || data.length < TAMANO_PAGINA) break
+    desde += TAMANO_PAGINA
+  }
+  return todas
+}
+
 export function useProducciones(filtros: Filtros) {
   const [registros, setRegistros] = useState<Produccion[]>(() => leerCacheLocal<Produccion[]>(claveCache(filtros)) ?? [])
   const [loading, setLoading] = useState(() => leerCacheLocal<Produccion[]>(claveCache(filtros)) === null)
   const [error, setError] = useState<string | null>(null)
 
   const refetch = useCallback(async () => {
-    const { data, error } = await conCacheLocal<Produccion[]>(claveCache(filtros), () => {
-      let query = supabase
-        .from('producciones')
-        .select('*, items:produccion_items(*), transportes(*)')
-        .order('fecha', { ascending: false })
-
-      if (filtros.semana) query = query.eq('semana', filtros.semana)
-      if (filtros.fecha) query = query.eq('fecha', filtros.fecha)
-      if (filtros.finca) query = query.eq('finca', filtros.finca)
-
-      return query
-    })
+    const { data, error } = await conCacheLocal<Produccion[]>(
+      claveCache(filtros),
+      async () => {
+        try {
+          return { data: await traerTodasLasProducciones(filtros), error: null }
+        } catch (err) {
+          return { data: null, error: { message: err instanceof Error ? err.message : 'No se pudieron cargar los registros.' } }
+        }
+      },
+      undefined,
+      LIMITE_MS,
+    )
 
     if (error) {
       setError(error)
