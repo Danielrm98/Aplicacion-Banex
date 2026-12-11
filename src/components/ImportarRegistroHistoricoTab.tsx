@@ -262,6 +262,96 @@ async function traerComparacionAlias(): Promise<GrupoAliasComparado[]> {
   return resultados.sort((a, b) => a.fecha.localeCompare(b.fecha))
 }
 
+// Unifica las dos marcas casi-idénticas del catálogo ("CHIQUITAORGPP" y
+// "CHIQUITA ORGPP", la segunda con un espacio de más) en una sola —
+// reasigna toda fila que use la vieja hacia la que queda, y borra la vieja
+// del catálogo. Caso puntual, no un merge genérico de cualquier par de
+// marcas.
+const MARCA_VIEJA_CHIQUITA = 'CHIQUITA ORGPP'
+const MARCA_NUEVA_CHIQUITA = 'CHIQUITAORGPP'
+
+interface PreviaUnificacionMarca {
+  produccionItems: number
+  planItems: number
+  planDiaItems: number
+  tieneEspecificacion: boolean
+}
+
+async function traerPreviaUnificacionMarca(): Promise<PreviaUnificacionMarca> {
+  const [produccionItems, planItems, planDiaItems, especificacion] = await Promise.all([
+    supabase.from('produccion_items').select('id', { count: 'exact', head: true }).eq('referencia', MARCA_VIEJA_CHIQUITA),
+    supabase.from('plan_items').select('id', { count: 'exact', head: true }).eq('referencia', MARCA_VIEJA_CHIQUITA),
+    supabase.from('plan_dia_items').select('id', { count: 'exact', head: true }).eq('referencia', MARCA_VIEJA_CHIQUITA),
+    supabase.from('especificaciones_marcas').select('marca').eq('marca', MARCA_VIEJA_CHIQUITA).maybeSingle(),
+  ])
+  if (produccionItems.error) throw new Error(`No se pudo leer produccion_items: ${produccionItems.error.message}`)
+  if (planItems.error) throw new Error(`No se pudo leer plan_items: ${planItems.error.message}`)
+  if (planDiaItems.error) throw new Error(`No se pudo leer plan_dia_items: ${planDiaItems.error.message}`)
+  if (especificacion.error) throw new Error(`No se pudo leer especificaciones_marcas: ${especificacion.error.message}`)
+  return {
+    produccionItems: produccionItems.count ?? 0,
+    planItems: planItems.count ?? 0,
+    planDiaItems: planDiaItems.count ?? 0,
+    tieneEspecificacion: especificacion.data !== null,
+  }
+}
+
+async function unificarMarcaChiquita(onProgreso: (mensaje: string) => void): Promise<void> {
+  const { error: errorItems } = await supabase
+    .from('produccion_items')
+    .update({ referencia: MARCA_NUEVA_CHIQUITA })
+    .eq('referencia', MARCA_VIEJA_CHIQUITA)
+  if (errorItems) throw new Error(`No se pudo reasignar produccion_items: ${errorItems.message}`)
+  onProgreso('Reasignadas las líneas de produccion_items.')
+
+  const { error: errorPlanItems } = await supabase
+    .from('plan_items')
+    .update({ referencia: MARCA_NUEVA_CHIQUITA })
+    .eq('referencia', MARCA_VIEJA_CHIQUITA)
+  if (errorPlanItems) {
+    throw new Error(
+      `No se pudo reasignar plan_items (puede que algún plan ya tenga las dos marcas juntas, lo que viola la restricción única): ${errorPlanItems.message}`,
+    )
+  }
+  onProgreso('Reasignadas las líneas de plan_items.')
+
+  const { error: errorPlanDiaItems } = await supabase
+    .from('plan_dia_items')
+    .update({ referencia: MARCA_NUEVA_CHIQUITA })
+    .eq('referencia', MARCA_VIEJA_CHIQUITA)
+  if (errorPlanDiaItems) {
+    throw new Error(
+      `No se pudo reasignar plan_dia_items (puede que algún plan ya tenga las dos marcas juntas, lo que viola la restricción única): ${errorPlanDiaItems.message}`,
+    )
+  }
+  onProgreso('Reasignadas las líneas de plan_dia_items.')
+
+  const { data: especificacionNueva, error: errorLeerEspecNueva } = await supabase
+    .from('especificaciones_marcas')
+    .select('marca')
+    .eq('marca', MARCA_NUEVA_CHIQUITA)
+    .maybeSingle()
+  if (errorLeerEspecNueva) throw new Error(`No se pudo leer especificaciones_marcas: ${errorLeerEspecNueva.message}`)
+  if (especificacionNueva === null) {
+    const { error: errorReasignarEspec } = await supabase
+      .from('especificaciones_marcas')
+      .update({ marca: MARCA_NUEVA_CHIQUITA })
+      .eq('marca', MARCA_VIEJA_CHIQUITA)
+    if (errorReasignarEspec) throw new Error(`No se pudo reasignar especificaciones_marcas: ${errorReasignarEspec.message}`)
+  } else {
+    const { error: errorBorrarEspec } = await supabase
+      .from('especificaciones_marcas')
+      .delete()
+      .eq('marca', MARCA_VIEJA_CHIQUITA)
+    if (errorBorrarEspec) throw new Error(`No se pudo borrar la especificación vieja: ${errorBorrarEspec.message}`)
+  }
+  onProgreso('Especificación de marca (PDF) resuelta.')
+
+  const { error: errorBorrarReferencia } = await supabase.from('referencias').delete().eq('marca', MARCA_VIEJA_CHIQUITA)
+  if (errorBorrarReferencia) throw new Error(`No se pudo borrar "${MARCA_VIEJA_CHIQUITA}" del catálogo: ${errorBorrarReferencia.message}`)
+  onProgreso(`Listo: "${MARCA_VIEJA_CHIQUITA}" se unificó en "${MARCA_NUEVA_CHIQUITA}" y se borró del catálogo.`)
+}
+
 export default function ImportarRegistroHistoricoTab({
   fincasValidas,
   referenciasValidas,
@@ -289,7 +379,44 @@ export default function ImportarRegistroHistoricoTab({
   const [verificandoAlias, setVerificandoAlias] = useState(false)
   const [borrandoAlias, setBorrandoAlias] = useState(false)
   const [progresoAlias, setProgresoAlias] = useState<string[]>([])
+  const [previaMarca, setPreviaMarca] = useState<PreviaUnificacionMarca | null>(null)
+  const [verificandoMarca, setVerificandoMarca] = useState(false)
+  const [unificandoMarca, setUnificandoMarca] = useState(false)
+  const [progresoMarca, setProgresoMarca] = useState<string[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
+
+  async function verificarMarca() {
+    setVerificandoMarca(true)
+    setError(null)
+    try {
+      setPreviaMarca(await traerPreviaUnificacionMarca())
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo verificar la marca.')
+    } finally {
+      setVerificandoMarca(false)
+    }
+  }
+
+  async function unificarMarca() {
+    if (!previaMarca) return
+    if (
+      !confirm(
+        `¿Unificar "${MARCA_VIEJA_CHIQUITA}" en "${MARCA_NUEVA_CHIQUITA}"? Se reasignan ${previaMarca.produccionItems} línea(s) de producción, ${previaMarca.planItems} de plan semanal y ${previaMarca.planDiaItems} de plan diario, y se borra "${MARCA_VIEJA_CHIQUITA}" del catálogo. No se puede deshacer.`,
+      )
+    )
+      return
+    setUnificandoMarca(true)
+    setProgresoMarca([])
+    setError(null)
+    try {
+      await unificarMarcaChiquita((mensaje) => setProgresoMarca((prev) => [...prev, mensaje]))
+      setPreviaMarca(null)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo unificar la marca.')
+    } finally {
+      setUnificandoMarca(false)
+    }
+  }
 
   async function verificarAlias() {
     setVerificandoAlias(true)
@@ -594,6 +721,46 @@ export default function ImportarRegistroHistoricoTab({
               </ul>
             )}
           </>
+        )}
+      </div>
+
+      <div className="mb-4 rounded-xl border border-gray-100 bg-white shadow-sm p-4">
+        <SectionHeading>
+          Unificar marca "{MARCA_VIEJA_CHIQUITA}" en "{MARCA_NUEVA_CHIQUITA}"
+        </SectionHeading>
+        <p className="mb-3 text-sm text-gray-600">
+          El catálogo tiene dos marcas casi idénticas (una con espacio de más). Esto reasigna toda línea que use "
+          {MARCA_VIEJA_CHIQUITA}" hacia "{MARCA_NUEVA_CHIQUITA}" y borra la vieja del catálogo.
+        </p>
+        <button
+          onClick={verificarMarca}
+          disabled={verificandoMarca}
+          className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 shadow-sm transition-colors hover:bg-gray-50 disabled:opacity-50"
+        >
+          {verificandoMarca ? 'Verificando...' : 'Verificar'}
+        </button>
+        {previaMarca && (
+          <div className="mt-3 text-sm text-gray-700">
+            <p>
+              {previaMarca.produccionItems.toLocaleString('es')} línea(s) de producción, {previaMarca.planItems.toLocaleString('es')}{' '}
+              de plan semanal y {previaMarca.planDiaItems.toLocaleString('es')} de plan diario usan "{MARCA_VIEJA_CHIQUITA}".
+              {previaMarca.tieneEspecificacion && ' También tiene una especificación (PDF) propia.'}
+            </p>
+            <button
+              onClick={unificarMarca}
+              disabled={unificandoMarca}
+              className="mt-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-red-700 disabled:opacity-50"
+            >
+              {unificandoMarca ? 'Unificando...' : 'Unificar'}
+            </button>
+            {progresoMarca.length > 0 && (
+              <ul className="mt-2 space-y-0.5 text-xs text-gray-600">
+                {progresoMarca.map((linea, i) => (
+                  <li key={i}>{linea}</li>
+                ))}
+              </ul>
+            )}
+          </div>
         )}
       </div>
 
