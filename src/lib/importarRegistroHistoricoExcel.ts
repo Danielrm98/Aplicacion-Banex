@@ -328,6 +328,59 @@ export function procesarLibroRegistroHistorico(
   }
 }
 
+export interface CajasExcelPorFincaSemana {
+  finca: string
+  semana: number
+  cajas: number
+}
+
+/**
+ * Suma, por finca+semana (ISO), las "Cajas Procesadas" de TODA la hoja "BD
+ * Producción Diaria" — sin filtrar por si ese día ya existe en la app ni por
+ * si la referencia calza con el catálogo. Es la misma cuenta que haría un
+ * humano sumando la columna a mano en Excel, para poder comparar contra lo
+ * que de verdad quedó guardado en `producciones`/`produccion_items` y
+ * encontrar en qué finca+semana está la diferencia (solo lectura, no toca
+ * la base de datos).
+ */
+export function calcularCajasExcelPorFincaSemana(
+  workbook: ExcelJS.Workbook,
+  fincasValidas: string[],
+): CajasExcelPorFincaSemana[] {
+  const mapaFincas = new Map(fincasValidas.map((f) => [normalizar(f), f]))
+  const sheetItems = workbook.getWorksheet(HOJA_ITEMS)
+  if (!sheetItems) throw new Error(`No se encontró la hoja "${HOJA_ITEMS}" en el archivo.`)
+
+  const totales = new Map<string, number>()
+  for (let fila = FILA_INICIO_DATOS; fila <= sheetItems.rowCount; fila++) {
+    const row = sheetItems.getRow(fila)
+    const anio = valorNumero(row.getCell(COL_I_ANIO).value)
+    const semanaExcel = valorNumero(row.getCell(COL_I_SEMANA).value)
+    if (anio === null || semanaExcel === null) continue
+
+    const textoFinca = valorTexto(row.getCell(COL_I_FINCA).value).trim()
+    const finca = mapaFincas.get(normalizar(textoFinca))
+    if (!finca) continue
+
+    const diaTexto = valorTexto(row.getCell(COL_I_DIA).value)
+    const fecha = fechaDeFila(anio, semanaExcel, diaTexto)
+    if (!fecha) continue
+
+    const cantidadCajasExcel = valorNumero(row.getCell(COL_I_CAJAS_PROCESADAS).value)
+    if (cantidadCajasExcel === null) continue
+    const cantidadCajas = Math.round(cantidadCajasExcel)
+    if (cantidadCajas <= 0) continue
+
+    const clave = `${finca}|${getIsoWeek(fecha)}`
+    totales.set(clave, (totales.get(clave) ?? 0) + cantidadCajas)
+  }
+
+  return [...totales.entries()].map(([clave, cajas]) => {
+    const [finca, semanaTexto] = clave.split('|')
+    return { finca, semana: Number(semanaTexto), cajas }
+  })
+}
+
 export async function leerLibroExcelRegistro(file: File): Promise<ExcelJS.Workbook> {
   const buffer = await file.arrayBuffer()
   const workbook = new ExcelJS.Workbook()

@@ -5,6 +5,7 @@ import {
   leerLibroExcelRegistro,
   procesarLibroRegistroHistorico,
   guardarImportacionRegistroHistorico,
+  calcularCajasExcelPorFincaSemana,
   type ResultadoImportacionRegistro,
 } from '../lib/importarRegistroHistoricoExcel'
 import type { Referencia } from '../types/produccion'
@@ -117,6 +118,41 @@ async function traerDetalleDuplicados(duplicados: { finca: string; fecha: string
   return detalle
 }
 
+interface ComparacionCajas {
+  finca: string
+  semana: number
+  cajasExcel: number
+  cajasApp: number
+  diferencia: number
+}
+
+// Trae, por finca+semana, el total de cantidad_cajas ya guardado en
+// produccion_items (sumando todas las líneas de todos los registros de esa
+// finca+semana, sea cual sea el origen: importación histórica o capturado a
+// mano) — solo lectura, para comparar contra lo que de verdad dice el Excel
+// y encontrar en qué finca+semana está la diferencia.
+async function traerCajasAppPorFincaSemana(): Promise<Map<string, number>> {
+  const mapa = new Map<string, number>()
+  const tamanoPagina = 1000
+  let desde = 0
+  for (;;) {
+    const { data, error } = await supabase
+      .from('producciones')
+      .select('finca, semana, items:produccion_items(cantidad_cajas)')
+      .order('id')
+      .range(desde, desde + tamanoPagina - 1)
+    if (error) throw new Error(`No se pudo leer producciones: ${error.message}`)
+    for (const fila of data ?? []) {
+      const clave = `${fila.finca}|${fila.semana}`
+      const cajasFila = (fila.items ?? []).reduce((s, it) => s + it.cantidad_cajas, 0)
+      mapa.set(clave, (mapa.get(clave) ?? 0) + cajasFila)
+    }
+    if (!data || data.length < tamanoPagina) break
+    desde += tamanoPagina
+  }
+  return mapa
+}
+
 export default function ImportarRegistroHistoricoTab({
   fincasValidas,
   referenciasValidas,
@@ -136,6 +172,8 @@ export default function ImportarRegistroHistoricoTab({
   const [duplicados, setDuplicados] = useState<{ finca: string; fecha: string; cantidad: number }[]>([])
   const [detalleDuplicados, setDetalleDuplicados] = useState<DetalleDuplicado[]>([])
   const [cargandoDetalle, setCargandoDetalle] = useState(false)
+  const [comparacion, setComparacion] = useState<ComparacionCajas[] | null>(null)
+  const [comparando, setComparando] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
   async function procesarArchivo(file: File) {
@@ -145,6 +183,7 @@ export default function ImportarRegistroHistoricoTab({
     setProgreso([])
     setDuplicados([])
     setDetalleDuplicados([])
+    setComparacion(null)
     setNombreArchivo(file.name)
 
     if (!file.name.toLowerCase().endsWith('.xlsx')) {
@@ -167,6 +206,35 @@ export default function ImportarRegistroHistoricoTab({
       }
       const procesado = procesarLibroRegistroHistorico(workbook, fincasValidas, referenciasValidas, fincaFechaExistentes.claves)
       setResultado(procesado)
+
+      // Comparación de solo lectura: cajas del Excel vs cajas ya guardadas en
+      // la app, por finca+semana, para localizar exactamente dónde está
+      // cualquier diferencia (no escribe nada en Supabase).
+      setComparando(true)
+      Promise.all([Promise.resolve(calcularCajasExcelPorFincaSemana(workbook, fincasValidas)), traerCajasAppPorFincaSemana()])
+        .then(([cajasExcel, cajasApp]) => {
+          const claves = new Set<string>()
+          const excelMap = new Map<string, number>()
+          for (const c of cajasExcel) {
+            const clave = `${c.finca}|${c.semana}`
+            excelMap.set(clave, c.cajas)
+            claves.add(clave)
+          }
+          for (const clave of cajasApp.keys()) claves.add(clave)
+
+          const filas: ComparacionCajas[] = [...claves].map((clave) => {
+            const [finca, semanaTexto] = clave.split('|')
+            const cajasExcelVal = excelMap.get(clave) ?? 0
+            const cajasAppVal = cajasApp.get(clave) ?? 0
+            return { finca, semana: Number(semanaTexto), cajasExcel: cajasExcelVal, cajasApp: cajasAppVal, diferencia: cajasAppVal - cajasExcelVal }
+          })
+          const conDiferencia = filas
+            .filter((f) => f.diferencia !== 0)
+            .sort((a, b) => Math.abs(b.diferencia) - Math.abs(a.diferencia))
+          setComparacion(conDiferencia)
+        })
+        .catch((err) => setError(err instanceof Error ? err.message : 'No se pudo comparar cajas Excel vs app.'))
+        .finally(() => setComparando(false))
     } catch (err) {
       setError(
         err instanceof Error
@@ -291,6 +359,55 @@ export default function ImportarRegistroHistoricoTab({
             ))}
           </div>
         </div>
+      )}
+
+      {(comparando || (comparacion && comparacion.length > 0)) && (
+        <div className="mt-3 rounded-xl border border-gray-100 bg-white shadow-sm p-4">
+          <SectionHeading>Comparación de cajas — Excel vs app, por finca y semana</SectionHeading>
+          <p className="mb-2 text-sm text-gray-600">
+            Solo lectura, no cambia nada. Suma "Cajas Procesadas" de todo "BD Producción Diaria" por finca+semana
+            (ISO) y lo compara contra lo que ya está guardado en produccion_items para esa misma finca+semana. Solo se
+            listan las filas donde NO coinciden, ordenadas de mayor a menor diferencia.
+          </p>
+          {comparando && <p className="text-xs text-gray-500">Comparando...</p>}
+          {comparacion && comparacion.length > 0 && (
+            <div className="max-h-80 overflow-y-auto rounded-lg border border-gray-100">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-gray-200 bg-gray-50 text-left text-gray-500">
+                    <th className="px-3 py-2 font-medium">Finca</th>
+                    <th className="px-2 py-2 text-right font-medium">Semana</th>
+                    <th className="px-2 py-2 text-right font-medium">Cajas Excel</th>
+                    <th className="px-2 py-2 text-right font-medium">Cajas app</th>
+                    <th className="px-2 py-2 text-right font-medium">Diferencia</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {comparacion.map((c) => (
+                    <tr key={`${c.finca}|${c.semana}`} className="border-b border-gray-100">
+                      <td className="px-3 py-1.5 font-medium text-gray-900">{c.finca}</td>
+                      <td className="px-2 py-1.5 text-right text-gray-700">{c.semana}</td>
+                      <td className="px-2 py-1.5 text-right text-gray-700">{c.cajasExcel.toLocaleString('es')}</td>
+                      <td className="px-2 py-1.5 text-right text-gray-700">{c.cajasApp.toLocaleString('es')}</td>
+                      <td
+                        className={`px-2 py-1.5 text-right font-medium ${c.diferencia > 0 ? 'text-red-600' : 'text-amber-600'}`}
+                      >
+                        {c.diferencia > 0 ? '+' : ''}
+                        {c.diferencia.toLocaleString('es')}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {comparacion && comparacion.length === 0 && !comparando && (
+        <p className="mt-3 text-xs text-green-700">
+          Comparación de cajas Excel vs app por finca+semana: todo coincide exactamente.
+        </p>
       )}
 
       {resultado && !guardadoOk && (
