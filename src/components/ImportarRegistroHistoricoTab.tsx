@@ -15,8 +15,17 @@ import SectionHeading from './SectionHeading'
 // produccion_items de todo lo que la app no tenga capturado aún — nunca
 // toca una finca+fecha que ya tenga un registro guardado (por eso primero
 // trae TODAS las existentes, paginando, antes de procesar el archivo).
-async function traerFincaFechaExistentes(): Promise<Set<string>> {
-  const claves = new Set<string>()
+interface FincaFechaExistentes {
+  claves: Set<string>
+  // Si `producciones` llegó a tener dos filas para la misma finca+fecha (la
+  // tabla no tiene una restricción única que lo impida — ver confirmarImportacion
+  // más abajo sobre reintentos duplicados), aquí quedan para poder avisar en
+  // vez de dejarlo pasar en silencio.
+  duplicados: { finca: string; fecha: string; cantidad: number }[]
+}
+
+async function traerFincaFechaExistentes(): Promise<FincaFechaExistentes> {
+  const conteo = new Map<string, number>()
   const tamanoPagina = 1000
   let desde = 0
   for (;;) {
@@ -25,11 +34,22 @@ async function traerFincaFechaExistentes(): Promise<Set<string>> {
       .select('finca, fecha')
       .range(desde, desde + tamanoPagina - 1)
     if (error) throw new Error(`No se pudo leer lo ya registrado: ${error.message}`)
-    for (const fila of data ?? []) claves.add(`${fila.finca}|${fila.fecha}`)
+    for (const fila of data ?? []) {
+      const clave = `${fila.finca}|${fila.fecha}`
+      conteo.set(clave, (conteo.get(clave) ?? 0) + 1)
+    }
     if (!data || data.length < tamanoPagina) break
     desde += tamanoPagina
   }
-  return claves
+
+  const duplicados: { finca: string; fecha: string; cantidad: number }[] = []
+  for (const [clave, cantidad] of conteo) {
+    if (cantidad > 1) {
+      const [finca, fecha] = clave.split('|')
+      duplicados.push({ finca, fecha, cantidad })
+    }
+  }
+  return { claves: new Set(conteo.keys()), duplicados }
 }
 
 export default function ImportarRegistroHistoricoTab({
@@ -48,6 +68,7 @@ export default function ImportarRegistroHistoricoTab({
   const [guardando, setGuardando] = useState(false)
   const [progreso, setProgreso] = useState<string[]>([])
   const [guardadoOk, setGuardadoOk] = useState(false)
+  const [duplicados, setDuplicados] = useState<{ finca: string; fecha: string; cantidad: number }[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
 
   async function procesarArchivo(file: File) {
@@ -55,6 +76,7 @@ export default function ImportarRegistroHistoricoTab({
     setResultado(null)
     setGuardadoOk(false)
     setProgreso([])
+    setDuplicados([])
     setNombreArchivo(file.name)
 
     if (!file.name.toLowerCase().endsWith('.xlsx')) {
@@ -67,7 +89,8 @@ export default function ImportarRegistroHistoricoTab({
     setProcesando(true)
     try {
       const [workbook, fincaFechaExistentes] = await Promise.all([leerLibroExcelRegistro(file), traerFincaFechaExistentes()])
-      const procesado = procesarLibroRegistroHistorico(workbook, fincasValidas, referenciasValidas, fincaFechaExistentes)
+      setDuplicados(fincaFechaExistentes.duplicados)
+      const procesado = procesarLibroRegistroHistorico(workbook, fincasValidas, referenciasValidas, fincaFechaExistentes.claves)
       setResultado(procesado)
     } catch (err) {
       setError(
@@ -90,6 +113,12 @@ export default function ImportarRegistroHistoricoTab({
       setGuardadoOk(true)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar la importación.')
+      // Se limpia el resultado a propósito: si se guardó una parte antes del
+      // error, reintentar con esta misma vista previa (ya desactualizada)
+      // volvería a insertar esos días otra vez (producciones no tiene una
+      // restricción única por finca+fecha). Hay que volver a soltar el
+      // archivo para que se revise de nuevo qué ya quedó guardado.
+      setResultado(null)
     } finally {
       setGuardando(false)
     }
@@ -154,6 +183,24 @@ export default function ImportarRegistroHistoricoTab({
       )}
 
       {error && <p className="mt-3 whitespace-pre-line text-sm text-red-600">{error}</p>}
+
+      {duplicados.length > 0 && (
+        <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3">
+          <p className="text-sm font-medium text-red-800">
+            ⚠️ Hay {duplicados.length.toLocaleString('es')} finca+fecha con más de un registro guardado en la app
+            (normalmente por haber confirmado una importación dos veces con una vista previa vieja). Hay que revisar y
+            borrar el duplicado en Historial antes de seguir importando, para que los totales de Reportes no queden
+            inflados:
+          </p>
+          <ul className="mt-2 max-h-32 space-y-0.5 overflow-y-auto text-xs text-red-700">
+            {duplicados.map((d) => (
+              <li key={`${d.finca}|${d.fecha}`}>
+                {d.finca} — {d.fecha}: {d.cantidad} registros
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {resultado && !guardadoOk && (
         <div className="mt-4 rounded-xl border border-gray-100 bg-white shadow-sm p-4">
