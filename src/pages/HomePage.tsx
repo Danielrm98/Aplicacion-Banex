@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { usePerfil } from '../lib/usePerfil'
 import { useFincas } from '../lib/useFincas'
@@ -101,13 +101,37 @@ const DESCRIPCIONES: Record<string, string> = {
   '/catalogo': 'Fincas, marcas, usuarios y demás datos maestros.',
 }
 
+// Agrupa los accesos rápidos en carpetas temáticas, para que la landing no
+// sea una sola lista larga de 20 menús. El orden de `rutas` dentro de cada
+// grupo es el orden en que se muestran las tarjetas al abrir la carpeta.
+const GRUPOS: { id: string; titulo: string; icono: string; rutas: string[] }[] = [
+  { id: 'produccion', titulo: 'Producción', icono: '🌾', rutas: ['/registrar', '/plan', '/plan-general', '/venta-canastillas'] },
+  { id: 'inventario', titulo: 'Inventario de fruta', icono: '📦', rutas: ['/registro-embolse', '/control-barcadilla', '/registro-repique'] },
+  { id: 'logistica', titulo: 'Logística y Transporte', icono: '🚚', rutas: ['/transporte'] },
+  {
+    id: 'generales',
+    titulo: 'Generales',
+    icono: '🗒️',
+    rutas: ['/embolses', '/repiques', '/recobro', '/reportes', '/ranking-marcas', '/registro-lluvia'],
+  },
+  { id: 'modificaciones', titulo: 'Modificaciones', icono: '🛠️', rutas: ['/escalera-produccion', '/registros', '/especificaciones', '/catalogo'] },
+  { id: 'empacadora', titulo: 'Empacadora', icono: '🏭', rutas: ['/perfil-racimo', '/evaluacion-banda'] },
+]
+
 export default function HomePage() {
   const { perfil } = usePerfil()
   const { fincas } = useFincas()
   const { pendientes } = useColaSincronizacion()
   const { resumen } = useResumenGeneral()
+  const [grupoAbiertoId, setGrupoAbiertoId] = useState<string | null>(null)
 
   const accesos = itemsVisibles(perfil?.rol).filter((item) => item.to !== '/')
+  const grupos = GRUPOS.map((grupo) => ({
+    ...grupo,
+    items: grupo.rutas.map((ruta) => accesos.find((item) => item.to === ruta)).filter((item): item is (typeof accesos)[number] => !!item),
+  })).filter((grupo) => grupo.items.length > 0)
+  const grupoAbierto = grupos.find((grupo) => grupo.id === grupoAbiertoId) ?? null
+
   const fecha = new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
   const semana = getIsoWeek(fechaLocalHoy())
   const nombre = perfil?.nombre ?? perfil?.usuario ?? ''
@@ -172,24 +196,61 @@ export default function HomePage() {
       </div>
 
       <div className="mt-8">
-        <h2 className="text-lg font-bold text-banex-900">Accesos rápidos</h2>
-        <p className="text-sm text-gray-500">Elige qué quieres ver o registrar.</p>
-
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {accesos.map((item) => (
-            <Link
-              key={item.to}
-              to={item.to}
-              className="group flex items-start gap-3 rounded-xl border border-gray-100 bg-white p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:border-banex-300 hover:shadow-md"
+        {grupoAbierto ? (
+          <>
+            <button
+              type="button"
+              onClick={() => setGrupoAbiertoId(null)}
+              className="flex items-center gap-1 text-sm font-medium text-banex-700 hover:text-banex-900"
             >
-              <span className="shrink-0 text-xl">{item.icon}</span>
-              <span className="min-w-0">
-                <span className="block text-sm font-semibold text-banex-900 group-hover:text-banex-700">{item.label}</span>
-                {DESCRIPCIONES[item.to] && <span className="mt-0.5 block text-xs text-gray-500">{DESCRIPCIONES[item.to]}</span>}
-              </span>
-            </Link>
-          ))}
-        </div>
+              ← Accesos rápidos
+            </button>
+            <h2 className="mt-2 flex items-center gap-2 text-lg font-bold text-banex-900">
+              <span>{grupoAbierto.icono}</span>
+              {grupoAbierto.titulo}
+            </h2>
+
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {grupoAbierto.items.map((item) => (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  className="group flex items-start gap-3 rounded-xl border border-gray-100 bg-white p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:border-banex-300 hover:shadow-md"
+                >
+                  <span className="shrink-0 text-xl">{item.icon}</span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold text-banex-900 group-hover:text-banex-700">{item.label}</span>
+                    {DESCRIPCIONES[item.to] && <span className="mt-0.5 block text-xs text-gray-500">{DESCRIPCIONES[item.to]}</span>}
+                  </span>
+                </Link>
+              ))}
+            </div>
+          </>
+        ) : (
+          <>
+            <h2 className="text-lg font-bold text-banex-900">Accesos rápidos</h2>
+            <p className="text-sm text-gray-500">Elige una carpeta para ver sus menús.</p>
+
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {grupos.map((grupo) => (
+                <button
+                  key={grupo.id}
+                  type="button"
+                  onClick={() => setGrupoAbiertoId(grupo.id)}
+                  className="group flex items-center gap-3 rounded-xl border border-gray-100 bg-white p-4 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-banex-300 hover:shadow-md"
+                >
+                  <span className="shrink-0 text-2xl">{grupo.icono}</span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold text-banex-900 group-hover:text-banex-700">{grupo.titulo}</span>
+                    <span className="mt-0.5 block text-xs text-gray-500">
+                      {grupo.items.length} menú{grupo.items.length === 1 ? '' : 's'}
+                    </span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
       </div>
     </div>
   )
