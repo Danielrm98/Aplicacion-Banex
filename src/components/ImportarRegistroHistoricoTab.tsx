@@ -84,53 +84,24 @@ interface FilaDuplicado {
   promedio_manos: number | null
 }
 
-// La importación histórica siempre deja estos campos en null (el Excel no
-// trae ese detalle por día) — una fila con todos estos en null y creada
-// muchos días después de su propia fecha (se "capturó" recién cuando se
-// corrió la importación, no el día que pasó) es casi con certeza la fila
-// que insertó la importación, nunca la que capturó un operario a mano el
-// mismo día real.
-function esFilaDeImportacion(fila: FilaDuplicado): boolean {
-  return (
-    fila.area_recorrida === null &&
-    fila.hora_finalizacion === null &&
-    fila.notas === null &&
-    fila.grado_semana_7 === null &&
-    fila.grado_semana_8 === null &&
-    fila.grado_semana_9 === null &&
-    fila.grado_semana_10 === null &&
-    fila.grado_semana_11 === null &&
-    fila.grado_semana_12 === null
-  )
-}
-
-function diasEntreCreacionYFecha(fila: FilaDuplicado): number {
-  const fecha = new Date(`${fila.fecha}T00:00:00Z`).getTime()
-  const creado = new Date(fila.created_at).getTime()
-  return (creado - fecha) / (1000 * 60 * 60 * 24)
-}
-
-const UMBRAL_DIAS_IMPORTACION = 20
-
-interface PendienteRevision {
+interface DetalleDuplicado {
   finca: string
   fecha: string
   filas: FilaDuplicado[]
 }
 
-interface ResultadoLimpiezaDuplicados {
-  borrados: number
-  pendientesRevision: PendienteRevision[]
-}
-
-async function limpiarDuplicados(
-  duplicados: { finca: string; fecha: string }[],
-  idUsuarioImportador: string | undefined,
-  onProgreso: (mensaje: string) => void,
-): Promise<ResultadoLimpiezaDuplicados> {
-  let borrados = 0
-  const pendientesRevision: PendienteRevision[] = []
-
+// NOTA IMPORTANTE (dejado a propósito tras un error real): esta pestaña
+// llegó a tener un botón que borraba automáticamente una de las dos copias
+// cuando una finca+fecha tenía más de un registro, asumiendo que siempre
+// era un duplicado accidental de la importación. Resultó falso: FLORIDA y
+// LAS GOLONDRINAS registran normalmente MÁS DE UN camión/viaje el mismo día
+// como registros separados (con horas, racimos y notas de camión distintas
+// cada uno) — son datos reales, no errores. El botón de borrado automático
+// causó la pérdida de al menos un registro real antes de detectarse esto, y
+// se quitó. Esta función solo LEE y muestra el detalle crudo para que un
+// humano decida — nunca debe volver a borrar nada por su cuenta.
+async function traerDetalleDuplicados(duplicados: { finca: string; fecha: string }[]): Promise<DetalleDuplicado[]> {
+  const detalle: DetalleDuplicado[] = []
   for (const { finca, fecha } of duplicados) {
     const { data, error } = await supabase
       .from('producciones')
@@ -139,48 +110,11 @@ async function limpiarDuplicados(
       )
       .eq('finca', finca)
       .eq('fecha', fecha)
+      .order('created_at')
     if (error) throw new Error(`No se pudo leer ${finca} ${fecha}: ${error.message}`)
-    const filas = (data ?? []) as FilaDuplicado[]
-    if (filas.length < 2) continue
-
-    // 1er criterio (el más confiable): el registro insertado por la
-    // importación quedó con el user_id del administrador que corrió
-    // "Confirmar e importar", Y sin los campos que solo se llenan a mano —
-    // si eso identifica una sola fila, es la que hay que borrar.
-    let candidatosImportacion = idUsuarioImportador
-      ? filas.filter((fila) => fila.user_id === idUsuarioImportador && esFilaDeImportacion(fila))
-      : []
-    let resto = filas.filter((fila) => !candidatosImportacion.includes(fila))
-
-    if (candidatosImportacion.length !== 1 || resto.length !== filas.length - 1) {
-      // 2do criterio (respaldo, si el admin también capturó a mano con la
-      // misma cuenta): campos vacíos y creado muchos días después de la
-      // fecha real.
-      candidatosImportacion = filas.filter(
-        (fila) => esFilaDeImportacion(fila) && diasEntreCreacionYFecha(fila) > UMBRAL_DIAS_IMPORTACION,
-      )
-      resto = filas.filter((fila) => !candidatosImportacion.includes(fila))
-    }
-
-    if (candidatosImportacion.length === 0 || resto.length !== 1) {
-      pendientesRevision.push({ finca, fecha, filas })
-      onProgreso(
-        `${finca} — ${fecha}: no se pudo distinguir con certeza cuál registro es el de la importación, se dejó para revisión manual.`,
-      )
-      continue
-    }
-
-    for (const fila of candidatosImportacion) {
-      const { error: errorBorrar } = await supabase.from('producciones').delete().eq('id', fila.id)
-      if (errorBorrar) throw new Error(`No se pudo borrar ${finca} ${fecha}: ${errorBorrar.message}`)
-      borrados++
-    }
-    onProgreso(
-      `${finca} — ${fecha}: se borró ${candidatosImportacion.length} registro(s) de la importación, se dejó el capturado a mano en la app.`,
-    )
+    detalle.push({ finca, fecha, filas: (data ?? []) as FilaDuplicado[] })
   }
-
-  return { borrados, pendientesRevision }
+  return detalle
 }
 
 export default function ImportarRegistroHistoricoTab({
@@ -200,34 +134,9 @@ export default function ImportarRegistroHistoricoTab({
   const [progreso, setProgreso] = useState<string[]>([])
   const [guardadoOk, setGuardadoOk] = useState(false)
   const [duplicados, setDuplicados] = useState<{ finca: string; fecha: string; cantidad: number }[]>([])
-  const [limpiando, setLimpiando] = useState(false)
-  const [progresoLimpieza, setProgresoLimpieza] = useState<string[]>([])
-  const [pendientesRevision, setPendientesRevision] = useState<PendienteRevision[]>([])
+  const [detalleDuplicados, setDetalleDuplicados] = useState<DetalleDuplicado[]>([])
+  const [cargandoDetalle, setCargandoDetalle] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
-
-  async function borrarDuplicados() {
-    if (
-      !confirm(
-        `¿Borrar los duplicados de ${duplicados.length} finca+fecha? Solo se borra la copia que metió la importación (identificada por su user_id y por faltarle datos que solo se llenan a mano) — el registro capturado a mano en la app se deja intacto. Si no se puede distinguir con certeza cuál es cuál, se deja para revisar a mano. No se puede deshacer.`,
-      )
-    )
-      return
-    setLimpiando(true)
-    setProgresoLimpieza([])
-    setError(null)
-    try {
-      const resultadoLimpieza = await limpiarDuplicados(duplicados, session?.user.id, (mensaje) =>
-        setProgresoLimpieza((prev) => [...prev, mensaje]),
-      )
-      setPendientesRevision(resultadoLimpieza.pendientesRevision)
-      const refrescado = await traerFincaFechaExistentes()
-      setDuplicados(refrescado.duplicados)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudieron borrar los duplicados.')
-    } finally {
-      setLimpiando(false)
-    }
-  }
 
   async function procesarArchivo(file: File) {
     setError(null)
@@ -235,6 +144,7 @@ export default function ImportarRegistroHistoricoTab({
     setGuardadoOk(false)
     setProgreso([])
     setDuplicados([])
+    setDetalleDuplicados([])
     setNombreArchivo(file.name)
 
     if (!file.name.toLowerCase().endsWith('.xlsx')) {
@@ -248,6 +158,13 @@ export default function ImportarRegistroHistoricoTab({
     try {
       const [workbook, fincaFechaExistentes] = await Promise.all([leerLibroExcelRegistro(file), traerFincaFechaExistentes()])
       setDuplicados(fincaFechaExistentes.duplicados)
+      if (fincaFechaExistentes.duplicados.length > 0) {
+        setCargandoDetalle(true)
+        traerDetalleDuplicados(fincaFechaExistentes.duplicados)
+          .then(setDetalleDuplicados)
+          .catch((err) => setError(err instanceof Error ? err.message : 'No se pudo leer el detalle de los duplicados.'))
+          .finally(() => setCargandoDetalle(false))
+      }
       const procesado = procesarLibroRegistroHistorico(workbook, fincasValidas, referenciasValidas, fincaFechaExistentes.claves)
       setResultado(procesado)
     } catch (err) {
@@ -343,53 +260,19 @@ export default function ImportarRegistroHistoricoTab({
       {error && <p className="mt-3 whitespace-pre-line text-sm text-red-600">{error}</p>}
 
       {duplicados.length > 0 && (
-        <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3">
-          <p className="text-sm font-medium text-red-800">
-            ⚠️ Hay {duplicados.length.toLocaleString('es')} finca+fecha con más de un registro guardado en la app:
-            un día que ya tenía un registro capturado a mano en la app, y que la importación insertó de nuevo en vez
-            de reconocerlo como ya existente. Esto infla los totales de Reportes. Hay que borrar la copia de la
-            importación antes de seguir importando:
-          </p>
-          <ul className="mt-2 max-h-32 space-y-0.5 overflow-y-auto text-xs text-red-700">
-            {duplicados.map((d) => (
-              <li key={`${d.finca}|${d.fecha}`}>
-                {d.finca} — {d.fecha}: {d.cantidad} registros
-              </li>
-            ))}
-          </ul>
-          <button
-            onClick={borrarDuplicados}
-            disabled={limpiando}
-            className="mt-3 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-red-700 disabled:opacity-50"
-          >
-            {limpiando ? 'Borrando...' : 'Borrar las copias de la importación'}
-          </button>
-          <p className="mt-1 text-xs text-red-600">
-            Borra solo la copia que metió la importación (le faltan datos que solo se llenan a mano y se creó mucho
-            después de la fecha real); el registro capturado a mano en la app se deja intacto. Si no se puede
-            distinguir con certeza, se deja para revisar a mano en Historial.
-          </p>
-          {progresoLimpieza.length > 0 && (
-            <ul className="mt-2 space-y-0.5 text-xs text-red-700">
-              {progresoLimpieza.map((linea, i) => (
-                <li key={i}>{linea}</li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-
-      {pendientesRevision.length > 0 && (
         <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
           <p className="text-sm font-medium text-amber-800">
-            No se pudo distinguir con certeza cuál copia es la de la importación — revísalos a mano en Historial, no
-            se borraron automáticamente:
+            Hay {duplicados.length.toLocaleString('es')} finca+fecha con más de un registro guardado en la app. Esto
+            puede ser normal (p. ej. dos camiones/viajes el mismo día registrados por separado, cada uno con sus
+            propias notas y horas) o un error real — esta pestaña ya NO borra nada automáticamente, solo muestra el
+            detalle crudo para que lo revises tú mismo en Historial antes de decidir:
           </p>
-          <div className="mt-2 space-y-3">
-            {pendientesRevision.map((d) => (
+          <div className="mt-2 max-h-80 space-y-3 overflow-y-auto">
+            {cargandoDetalle && <p className="text-xs text-amber-700">Cargando detalle...</p>}
+            {detalleDuplicados.map((d) => (
               <div key={`${d.finca}|${d.fecha}`} className="text-xs text-amber-800">
                 <p className="font-medium">
-                  {d.finca} — {d.fecha}
+                  {d.finca} — {d.fecha} ({d.filas.length} registros)
                 </p>
                 <ul className="ml-3 space-y-0.5 font-mono text-[11px] text-amber-700">
                   {d.filas.map((fila) => (
