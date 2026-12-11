@@ -353,9 +353,27 @@ export interface CajasExcelPorFincaSemana {
  * encontrar en qué finca+semana está la diferencia (solo lectura, no toca
  * la base de datos).
  */
+/**
+ * Decide bajo qué nombre de finca agrupar una fila del Excel que pueda tener
+ * alias (GOLONDRINA NUEVA/VIEJA, LAS DELICIAS): no hay una fecha de corte
+ * fija que sirva para esto (el Excel y la app cambiaron de nombre en
+ * momentos distintos), así que se mira lo que la app realmente tiene
+ * guardado ESE día — si existe un registro con el nombre viejo tal cual, eran
+ * fincas de verdad separadas ese día y no se tocan; si no, pero sí existe con
+ * el nombre unificado, es el mismo día/registro bajo otro nombre.
+ */
+function resolverFincaClave(finca: string, fecha: string, fincaFechaExistentes: Set<string>): string {
+  const unificacion = FINCAS_UNIFICADAS[finca]
+  if (!unificacion) return finca
+  if (fincaFechaExistentes.has(`${finca}|${fecha}`)) return finca
+  if (fincaFechaExistentes.has(`${unificacion.destino}|${fecha}`)) return unificacion.destino
+  return finca
+}
+
 export function calcularCajasExcelPorFincaSemana(
   workbook: ExcelJS.Workbook,
   fincasValidas: string[],
+  fincaFechaExistentes: Set<string>,
 ): CajasExcelPorFincaSemana[] {
   const mapaFincas = new Map(fincasValidas.map((f) => [normalizar(f), f]))
   const sheetItems = workbook.getWorksheet(HOJA_ITEMS)
@@ -381,13 +399,7 @@ export function calcularCajasExcelPorFincaSemana(
     const cantidadCajas = Math.round(cantidadCajasExcel)
     if (cantidadCajas <= 0) continue
 
-    // Mismo alias de finca unificada que usa `calcularItemsExcelPorFincaFechaMarca`
-    // (ver comentario ahí) — pero solo a partir de `fechaCorte`: antes de esa
-    // fecha, GOLONDRINA VIEJA/NUEVA y LAS GOLONDRINAS eran fincas de verdad
-    // separadas (cada una con su propia producción), así que fusionar la
-    // clave ahí sería mezclar dos totales reales distintos.
-    const unificacion = FINCAS_UNIFICADAS[finca]
-    const fincaClave = unificacion && fecha >= unificacion.fechaCorte ? unificacion.destino : finca
+    const fincaClave = resolverFincaClave(finca, fecha, fincaFechaExistentes)
     const clave = `${fincaClave}|${getIsoWeek(fecha)}`
     totales.set(clave, (totales.get(clave) ?? 0) + cantidadCajas)
   }
@@ -482,6 +494,7 @@ export function calcularItemsExcelPorFincaFechaMarca(
   workbook: ExcelJS.Workbook,
   fincasValidas: string[],
   referenciasValidas: Referencia[],
+  fincaFechaExistentes: Set<string>,
 ): ItemExcelPorClave[] {
   const mapaFincas = new Map(fincasValidas.map((f) => [normalizar(f), f]))
   const mapaReferencias = new Map<string, Referencia>()
@@ -519,15 +532,7 @@ export function calcularItemsExcelPorFincaFechaMarca(
 
     const cajas20kg = valorNumero(row.getCell(COL_I_CAJAS_20KG).value) ?? cantidadCajas * referencia.factor_conversion
 
-    // Si el Excel todavía usa el nombre viejo de la finca (de antes de la
-    // unificación a mitad de año), se agrupa bajo el nombre nuevo a partir de
-    // `fechaCorte`: en la app (`producciones.finca`) esos días ya quedaron
-    // guardados con el nombre unificado, así que comparar con el nombre
-    // viejo literal siempre daría "Cajas app: 0" aunque el dato sí esté,
-    // solo que bajo otro nombre. Antes de `fechaCorte` NO se unifica: ahí
-    // eran fincas de verdad separadas, con producción propia cada una.
-    const unificacion = FINCAS_UNIFICADAS[finca]
-    const fincaClave = unificacion && fecha >= unificacion.fechaCorte ? unificacion.destino : finca
+    const fincaClave = resolverFincaClave(finca, fecha, fincaFechaExistentes)
     const clave = `${fincaClave}|${fecha}|${referencia.marca}`
     const existente = totales.get(clave) ?? { finca: fincaClave, fecha, marca: referencia.marca, cantidadCajas: 0, cajas20kg: 0 }
     existente.cantidadCajas += cantidadCajas

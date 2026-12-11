@@ -594,7 +594,10 @@ export default function ImportarRegistroHistoricoTab({
       // la app, por finca+semana, para localizar exactamente dónde está
       // cualquier diferencia (no escribe nada en Supabase).
       setComparando(true)
-      Promise.all([Promise.resolve(calcularCajasExcelPorFincaSemana(workbook, fincasValidas)), traerCajasAppPorFincaSemana()])
+      Promise.all([
+        Promise.resolve(calcularCajasExcelPorFincaSemana(workbook, fincasValidas, fincaFechaExistentes.claves)),
+        traerCajasAppPorFincaSemana(),
+      ])
         .then(([cajasExcel, cajasApp]) => {
           const claves = new Set<string>()
           const excelMap = new Map<string, number>()
@@ -656,7 +659,9 @@ export default function ImportarRegistroHistoricoTab({
       // marca (solo lectura hasta que se confirme la corrección).
       setComparandoItem(true)
       Promise.all([
-        Promise.resolve(calcularItemsExcelPorFincaFechaMarca(workbook, fincasValidas, referenciasValidas)),
+        Promise.resolve(
+          calcularItemsExcelPorFincaFechaMarca(workbook, fincasValidas, referenciasValidas, fincaFechaExistentes.claves),
+        ),
         traerItemsAppPorFincaFechaMarca(),
       ])
         .then(([itemsExcel, itemsApp]) => {
