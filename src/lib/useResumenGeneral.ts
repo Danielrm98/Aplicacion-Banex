@@ -37,10 +37,10 @@ const CERO_POR_EDAD: RacimosPorEdad = { 7: 0, 8: 0, 9: 0, 10: 0, 11: 0, 12: 0 }
 
 /** Suma todas las semanas de `porSemana` cuyo año sea `anio` y cuya semana
  * esté entre `desde` y `hasta` (ambas inclusive). */
-export function sumarRangoSemanas(porSemana: ResumenSemana[], anio: number, desde: number, hasta: number): RangoResumen {
+export function sumarRangoSemanas(porSemana: ResumenSemana[] | undefined, anio: number, desde: number, hasta: number): RangoResumen {
   const porEdad: RacimosPorEdad = { ...CERO_POR_EDAD }
   let cajas20kg = 0
-  for (const s of porSemana) {
+  for (const s of porSemana ?? []) {
     if (s.anio !== anio || s.semana < desde || s.semana > hasta) continue
     porEdad[7] += s.racimosPorEdad[7]
     porEdad[8] += s.racimosPorEdad[8]
@@ -54,8 +54,15 @@ export function sumarRangoSemanas(porSemana: ResumenSemana[], anio: number, desd
   return { racimosTotal, racimosPorEdad: porEdad, cajas20kg }
 }
 
-const CLAVE_CACHE = 'approban_cache_resumen_general'
+// _v2 porque la forma cambió (antes era un acumulado fijo, ahora es por
+// semana) — así un caché viejo en el navegador de alguien no rompe el
+// render al leerse con la forma nueva.
+const CLAVE_CACHE = 'approban_cache_resumen_general_v2'
 const TAMANO_PAGINA = 1000
+
+function cacheValida(valor: ResumenGeneral | null): valor is ResumenGeneral {
+  return !!valor && Array.isArray(valor.porSemana)
+}
 
 /** Suma racimos cosechados por edad (7-12 semanas) y cajas de 20kg de
  * TODAS las producciones (todas las fincas, todo el histórico), agrupado
@@ -103,8 +110,11 @@ async function calcular(): Promise<ResumenGeneral> {
  * la respuesta real, y nunca deja la tarjeta en blanco solo por una
  * conexión lenta. */
 export function useResumenGeneral() {
-  const [resumen, setResumen] = useState<ResumenGeneral | null>(() => leerCacheLocal<ResumenGeneral>(CLAVE_CACHE))
-  const [loading, setLoading] = useState(() => leerCacheLocal<ResumenGeneral>(CLAVE_CACHE) === null)
+  const [resumen, setResumen] = useState<ResumenGeneral | null>(() => {
+    const cache = leerCacheLocal<ResumenGeneral>(CLAVE_CACHE)
+    return cacheValida(cache) ? cache : null
+  })
+  const [loading, setLoading] = useState(() => !cacheValida(leerCacheLocal<ResumenGeneral>(CLAVE_CACHE)))
 
   const refetch = useCallback(async () => {
     try {
