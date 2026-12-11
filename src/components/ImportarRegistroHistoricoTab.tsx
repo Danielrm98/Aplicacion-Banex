@@ -52,6 +52,72 @@ async function traerFincaFechaExistentes(): Promise<FincaFechaExistentes> {
   return { claves: new Set(conteo.keys()), duplicados }
 }
 
+type FilaProduccionConItems = Record<string, unknown> & {
+  id: string
+  created_at: string
+  items: (Record<string, unknown> & { id: string; produccion_id: string; created_at: string })[] | null
+}
+
+function firmaFila(fila: FilaProduccionConItems): string {
+  const { id, user_id, created_at, items, ...resto } = fila
+  void id
+  void user_id
+  void created_at
+  const itemsFirma = (items ?? [])
+    .map(({ id: itemId, produccion_id, created_at: itemCreatedAt, ...restoItem }) => {
+      void itemId
+      void produccion_id
+      void itemCreatedAt
+      return restoItem
+    })
+    .sort((a, b) => String(a.referencia).localeCompare(String(b.referencia)))
+  return JSON.stringify(resto) + '|' + JSON.stringify(itemsFirma)
+}
+
+interface ResultadoLimpiezaDuplicados {
+  borrados: number
+  pendientesRevision: { finca: string; fecha: string }[]
+}
+
+async function limpiarDuplicados(
+  duplicados: { finca: string; fecha: string }[],
+  onProgreso: (mensaje: string) => void,
+): Promise<ResultadoLimpiezaDuplicados> {
+  let borrados = 0
+  const pendientesRevision: { finca: string; fecha: string }[] = []
+
+  for (const { finca, fecha } of duplicados) {
+    const { data, error } = await supabase
+      .from('producciones')
+      .select('*, items:produccion_items(*)')
+      .eq('finca', finca)
+      .eq('fecha', fecha)
+      .order('created_at', { ascending: true })
+    if (error) throw new Error(`No se pudo leer ${finca} ${fecha}: ${error.message}`)
+    const filas = (data ?? []) as FilaProduccionConItems[]
+    if (filas.length < 2) continue
+
+    const [primera, ...resto] = filas
+    const firmaPrimera = firmaFila(primera)
+    const todasIguales = resto.every((fila) => firmaFila(fila) === firmaPrimera)
+
+    if (!todasIguales) {
+      pendientesRevision.push({ finca, fecha })
+      onProgreso(`${finca} — ${fecha}: los registros duplicados NO son idénticos, se dejó para revisión manual.`)
+      continue
+    }
+
+    for (const fila of resto) {
+      const { error: errorBorrar } = await supabase.from('producciones').delete().eq('id', fila.id)
+      if (errorBorrar) throw new Error(`No se pudo borrar ${finca} ${fecha}: ${errorBorrar.message}`)
+      borrados++
+    }
+    onProgreso(`${finca} — ${fecha}: se borró ${resto.length} registro(s) duplicado(s) idéntico(s), se dejó uno.`)
+  }
+
+  return { borrados, pendientesRevision }
+}
+
 export default function ImportarRegistroHistoricoTab({
   fincasValidas,
   referenciasValidas,
@@ -69,7 +135,34 @@ export default function ImportarRegistroHistoricoTab({
   const [progreso, setProgreso] = useState<string[]>([])
   const [guardadoOk, setGuardadoOk] = useState(false)
   const [duplicados, setDuplicados] = useState<{ finca: string; fecha: string; cantidad: number }[]>([])
+  const [limpiando, setLimpiando] = useState(false)
+  const [progresoLimpieza, setProgresoLimpieza] = useState<string[]>([])
+  const [pendientesRevision, setPendientesRevision] = useState<{ finca: string; fecha: string }[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
+
+  async function borrarDuplicados() {
+    if (
+      !confirm(
+        `¿Borrar los duplicados de ${duplicados.length} finca+fecha? Solo se borra una copia cuando las dos son idénticas (no se pierde información); si difieren, se deja intacto para revisar a mano. No se puede deshacer.`,
+      )
+    )
+      return
+    setLimpiando(true)
+    setProgresoLimpieza([])
+    setError(null)
+    try {
+      const resultadoLimpieza = await limpiarDuplicados(duplicados, (mensaje) =>
+        setProgresoLimpieza((prev) => [...prev, mensaje]),
+      )
+      setPendientesRevision(resultadoLimpieza.pendientesRevision)
+      const refrescado = await traerFincaFechaExistentes()
+      setDuplicados(refrescado.duplicados)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudieron borrar los duplicados.')
+    } finally {
+      setLimpiando(false)
+    }
+  }
 
   async function procesarArchivo(file: File) {
     setError(null)
@@ -188,14 +281,47 @@ export default function ImportarRegistroHistoricoTab({
         <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3">
           <p className="text-sm font-medium text-red-800">
             ⚠️ Hay {duplicados.length.toLocaleString('es')} finca+fecha con más de un registro guardado en la app
-            (normalmente por haber confirmado una importación dos veces con una vista previa vieja). Hay que revisar y
-            borrar el duplicado en Historial antes de seguir importando, para que los totales de Reportes no queden
-            inflados:
+            (normalmente por haber confirmado una importación dos veces con una vista previa vieja). Esto infla los
+            totales de Reportes. Hay que borrar el duplicado antes de seguir importando:
           </p>
           <ul className="mt-2 max-h-32 space-y-0.5 overflow-y-auto text-xs text-red-700">
             {duplicados.map((d) => (
               <li key={`${d.finca}|${d.fecha}`}>
                 {d.finca} — {d.fecha}: {d.cantidad} registros
+              </li>
+            ))}
+          </ul>
+          <button
+            onClick={borrarDuplicados}
+            disabled={limpiando}
+            className="mt-3 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-red-700 disabled:opacity-50"
+          >
+            {limpiando ? 'Borrando...' : 'Borrar duplicados idénticos'}
+          </button>
+          <p className="mt-1 text-xs text-red-600">
+            Solo borra una copia cuando las dos son exactamente iguales (no se pierde información); si difieren, se
+            deja para revisar a mano en Historial.
+          </p>
+          {progresoLimpieza.length > 0 && (
+            <ul className="mt-2 space-y-0.5 text-xs text-red-700">
+              {progresoLimpieza.map((linea, i) => (
+                <li key={i}>{linea}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {pendientesRevision.length > 0 && (
+        <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
+          <p className="text-sm font-medium text-amber-800">
+            Estos duplicados NO son idénticos entre sí — revísalos a mano en Historial, no se borraron
+            automáticamente:
+          </p>
+          <ul className="mt-2 space-y-0.5 text-xs text-amber-700">
+            {pendientesRevision.map((d) => (
+              <li key={`${d.finca}|${d.fecha}`}>
+                {d.finca} — {d.fecha}
               </li>
             ))}
           </ul>
