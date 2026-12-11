@@ -1,11 +1,13 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Navigate } from 'react-router-dom'
 import { supabase } from '../lib/supabaseClient'
+import { useAuth } from '../lib/AuthContext'
 import { useReferencias } from '../lib/useReferencias'
 import { useFincas } from '../lib/useFincas'
 import { useLotes } from '../lib/useLotes'
 import { puedeEscribir, usePerfil } from '../lib/usePerfil'
 import { usePerfiles } from '../lib/usePerfiles'
+import { usePresupuestoSemana } from '../lib/usePresupuestoSemana'
 import { crearUsuario, eliminarUsuario, resetearPassword } from '../lib/adminUsuarios'
 import { useDraftState } from '../lib/useDraftState'
 import { CAJA_20KG_KG } from '../types/produccion'
@@ -15,6 +17,12 @@ import type { Lote } from '../types/lote'
 import type { Perfil, PerfilConFincas } from '../types/perfil'
 import SectionHeading from '../components/SectionHeading'
 import TabButton from '../components/TabButton'
+import {
+  leerLibroExcel,
+  procesarLibroPresupuesto,
+  guardarImportacionPresupuesto,
+  type ResultadoImportacionPresupuesto,
+} from '../lib/importarPresupuestoExcel'
 
 const emptyForm = {
   marca: '',
@@ -25,7 +33,7 @@ const emptyForm = {
 }
 
 export default function CatalogPage() {
-  const [vista, setVista] = useState<'referencias' | 'fincas' | 'lotes' | 'usuarios'>('referencias')
+  const [vista, setVista] = useState<'referencias' | 'fincas' | 'lotes' | 'usuarios' | 'presupuesto'>('referencias')
   const { perfil, loading } = usePerfil()
   const esAdmin = perfil?.rol === 'admin'
   // El admin_lectura ve las mismas pestañas que el admin (Lotes y Usuarios
@@ -64,6 +72,11 @@ export default function CatalogPage() {
             Usuarios
           </TabButton>
         )}
+        {vePanelAdmin && (
+          <TabButton active={vista === 'presupuesto'} onClick={() => setVista('presupuesto')}>
+            Presupuesto
+          </TabButton>
+        )}
       </div>
 
       {vista === 'referencias' ? (
@@ -72,8 +85,10 @@ export default function CatalogPage() {
         <FincasTab />
       ) : vista === 'lotes' ? (
         vePanelAdmin ? <LotesTab /> : null
+      ) : vista === 'usuarios' ? (
+        vePanelAdmin ? <UsuariosTab /> : null
       ) : vePanelAdmin ? (
-        <UsuariosTab />
+        <PresupuestoTab />
       ) : null}
     </div>
   )
@@ -1240,6 +1255,228 @@ function PerfilRow({
     </>
   )
 }
+
+function PresupuestoTab() {
+  const { perfil } = usePerfil()
+  const escritura = puedeEscribir(perfil)
+  const { session } = useAuth()
+  const { filas, loading, refetch } = usePresupuestoSemana()
+
+  const [arrastrando, setArrastrando] = useState(false)
+  const [procesando, setProcesando] = useState(false)
+  const [resultado, setResultado] = useState<ResultadoImportacionPresupuesto | null>(null)
+  const [nombreArchivo, setNombreArchivo] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [guardando, setGuardando] = useState(false)
+  const [guardadoOk, setGuardadoOk] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  async function procesarArchivo(file: File) {
+    setError(null)
+    setResultado(null)
+    setGuardadoOk(false)
+    setNombreArchivo(file.name)
+
+    if (!file.name.toLowerCase().endsWith('.xlsx')) {
+      setError('Ese archivo no es .xlsx. Ábrelo en Excel y usa Archivo → Guardar como → "Libro de Excel (*.xlsx)", y sube ese archivo.')
+      return
+    }
+
+    setProcesando(true)
+    try {
+      const workbook = await leerLibroExcel(file)
+      setResultado(procesarLibroPresupuesto(workbook))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo leer el archivo. ¿Seguro que tiene una hoja "Total"?')
+    } finally {
+      setProcesando(false)
+    }
+  }
+
+  async function confirmarImportacion() {
+    const userId = session?.user.id
+    if (!resultado || !userId) return
+    setError(null)
+    setGuardando(true)
+    try {
+      await guardarImportacionPresupuesto(supabase, resultado, userId)
+      try {
+        localStorage.removeItem('approban_cache_presupuesto_semana')
+        localStorage.removeItem('approban_cache_resumen_general')
+      } catch {
+        // localStorage no disponible: sin caché que limpiar, sin consecuencia.
+      }
+      setGuardadoOk(true)
+      refetch()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo guardar la importación.')
+    } finally {
+      setGuardando(false)
+    }
+  }
+
+  function limpiar() {
+    setResultado(null)
+    setNombreArchivo(null)
+    setError(null)
+    setGuardadoOk(false)
+    if (inputRef.current) inputRef.current.value = ''
+  }
+
+  const filasOrdenadas = [...filas].sort((a, b) => a.anio * 100 + a.semana - (b.anio * 100 + b.semana))
+
+  return (
+    <div>
+      <p className="mb-4 text-sm text-gray-500">
+        Presupuesto semanal del grupo (no por finca) de racimos a cosechar y de cajas de 18,6/20kg. Alimenta las
+        tarjetas "Cumplimiento embolse" y "Cumplimiento cajas 20kg" de Inicio.
+      </p>
+
+      {escritura && (
+        <>
+          {!resultado && (
+            <div
+              onDragOver={(e) => {
+                e.preventDefault()
+                setArrastrando(true)
+              }}
+              onDragLeave={() => setArrastrando(false)}
+              onDrop={(e) => {
+                e.preventDefault()
+                setArrastrando(false)
+                const file = e.dataTransfer.files?.[0]
+                if (file) procesarArchivo(file)
+              }}
+              onClick={() => inputRef.current?.click()}
+              className={`mb-6 flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-10 text-center transition-colors ${
+                arrastrando ? 'border-banex-500 bg-banex-50' : 'border-gray-300 bg-white hover:border-banex-300 hover:bg-banex-50/40'
+              }`}
+            >
+              <span className="mb-2 text-3xl">📥</span>
+              <p className="text-sm font-medium text-gray-700">
+                {procesando ? 'Leyendo archivo...' : 'Arrastra el Excel de presupuesto (.xlsx) aquí, o haz clic para elegirlo'}
+              </p>
+              <input
+                ref={inputRef}
+                type="file"
+                accept=".xlsx"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  if (file) procesarArchivo(file)
+                }}
+              />
+            </div>
+          )}
+
+          {error && <p className="mb-4 text-sm text-red-600">{error}</p>}
+
+          {resultado && !guardadoOk && (
+            <div className="mb-6 rounded-xl border border-gray-100 bg-white shadow-sm p-4">
+              <SectionHeading>Vista previa — {nombreArchivo}</SectionHeading>
+              <p className="mb-3 text-sm text-gray-600">
+                {resultado.semanasRacimos} semanas de racimos ({FORMATO_PRESUPUESTO.format(resultado.totalRacimos)} racimos) y{' '}
+                {resultado.semanasCajas} semanas de cajas ({FORMATO_PRESUPUESTO.format(resultado.totalCajas)} cajas). Revisa
+                que los números cuadren antes de confirmar.
+              </p>
+              <div className="max-h-64 overflow-y-auto rounded-lg border border-gray-100">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-gray-200 bg-gray-50 text-left text-gray-500">
+                      <th className="px-3 py-2 font-medium">Año</th>
+                      <th className="px-2 py-2 font-medium">Semana</th>
+                      <th className="px-2 py-2 text-right font-medium">Racimos ppto</th>
+                      <th className="px-2 py-2 text-right font-medium">Cajas ppto</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {resultado.filas.map((f) => (
+                      <tr key={`${f.anio}-${f.semana}`} className="border-b border-gray-100">
+                        <td className="px-3 py-1.5 text-gray-900">{f.anio}</td>
+                        <td className="px-2 py-1.5 text-gray-900">{f.semana}</td>
+                        <td className="px-2 py-1.5 text-right text-gray-700">{f.racimos !== null ? FORMATO_PRESUPUESTO.format(f.racimos) : '—'}</td>
+                        <td className="px-2 py-1.5 text-right text-gray-700">{f.cajas !== null ? FORMATO_PRESUPUESTO.format(f.cajas) : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <button
+                  onClick={confirmarImportacion}
+                  disabled={guardando}
+                  className="rounded-lg bg-banex-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-banex-700 disabled:opacity-50"
+                >
+                  {guardando ? 'Guardando...' : 'Confirmar e importar'}
+                </button>
+                <button
+                  onClick={limpiar}
+                  disabled={guardando}
+                  className="rounded-lg border border-gray-200 bg-white px-5 py-2.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-50 disabled:opacity-50"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          )}
+
+          {guardadoOk && (
+            <div className="mb-6 rounded-xl border border-green-200 bg-green-50 p-4">
+              <p className="text-sm font-medium text-green-800">
+                ✅ Presupuesto guardado. Las tarjetas de Inicio ya lo usan.
+              </p>
+              <button
+                onClick={limpiar}
+                className="mt-3 rounded-lg border border-green-300 bg-white px-4 py-2 text-sm font-medium text-green-700 transition-colors hover:bg-green-100"
+              >
+                Importar otro archivo
+              </button>
+            </div>
+          )}
+        </>
+      )}
+
+      <div className="rounded-xl border border-gray-100 bg-white shadow-sm p-4">
+        <SectionHeading>Presupuesto guardado ({filas.length} semanas)</SectionHeading>
+        {loading ? (
+          <p className="py-8 text-center text-sm text-gray-500">Cargando...</p>
+        ) : filas.length === 0 ? (
+          <p className="py-6 text-center text-sm text-gray-500">Todavía no se ha importado ningún presupuesto.</p>
+        ) : (
+          <div className="max-h-80 overflow-y-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-gray-200 text-left text-gray-500">
+                  <th className="py-2 pr-3 font-medium">Año</th>
+                  <th className="py-2 pr-3 font-medium">Semana</th>
+                  <th className="py-2 pr-3 text-right font-medium">Racimos ppto</th>
+                  <th className="py-2 pr-3 text-right font-medium">Cajas ppto</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filasOrdenadas.map((f) => (
+                  <tr key={`${f.anio}-${f.semana}`} className="border-b border-gray-100">
+                    <td className="py-1.5 pr-3 text-gray-900">{f.anio}</td>
+                    <td className="py-1.5 pr-3 text-gray-900">{f.semana}</td>
+                    <td className="py-1.5 pr-3 text-right text-gray-700">
+                      {f.racimos_presupuestados !== null ? FORMATO_PRESUPUESTO.format(f.racimos_presupuestados) : '—'}
+                    </td>
+                    <td className="py-1.5 pr-3 text-right text-gray-700">
+                      {f.cajas_20kg_presupuestadas !== null ? FORMATO_PRESUPUESTO.format(f.cajas_20kg_presupuestadas) : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+const FORMATO_PRESUPUESTO = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 })
 
 function SelectorFincas({
   fincas,

@@ -4,12 +4,14 @@ import { usePerfil } from '../lib/usePerfil'
 import { useFincas } from '../lib/useFincas'
 import { useColaSincronizacion } from '../lib/useColaSincronizacion'
 import { itemsVisibles } from '../components/Layout'
-import { getIsoWeek } from '../lib/isoWeek'
+import { getIsoWeek, getIsoYear } from '../lib/isoWeek'
 import { fechaLocalHoy } from '../lib/fechaLocal'
 import { BANEX_LOGO_URL } from '../lib/logo'
 import { useResumenGeneral, type RacimosPorEdad } from '../lib/useResumenGeneral'
+import { usePresupuestoSemana } from '../lib/usePresupuestoSemana'
 
 const FORMATO_ENTERO = new Intl.NumberFormat('es-CO')
+const FORMATO_PORCENTAJE = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 1 })
 
 const EDADES_RACIMOS = [7, 8, 9, 10, 11, 12] as const
 const COLOR_POR_EDAD: Record<number, string> = {
@@ -26,12 +28,14 @@ function TarjetaKpi({
   valor,
   detalle,
   nota,
+  badge,
   children,
 }: {
   titulo: string
   valor: string | null
   detalle?: string
   nota?: string
+  badge?: { texto: string; tono: 'bien' | 'atencion' }
   children?: ReactNode
 }) {
   return (
@@ -41,6 +45,15 @@ function TarjetaKpi({
         <>
           <p className="mt-1 text-2xl font-bold text-banex-900">{valor}</p>
           {detalle && <p className="mt-0.5 text-xs text-gray-500">{detalle}</p>}
+          {badge && (
+            <span
+              className={`mt-2 inline-block w-fit rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                badge.tono === 'bien' ? 'bg-banex-100 text-banex-800' : 'bg-amber-100 text-amber-800'
+              }`}
+            >
+              {badge.texto}
+            </span>
+          )}
         </>
       ) : (
         <>
@@ -123,6 +136,7 @@ export default function HomePage() {
   const { fincas } = useFincas()
   const { pendientes } = useColaSincronizacion()
   const { resumen } = useResumenGeneral()
+  const { filas: presupuesto } = usePresupuestoSemana()
   const [grupoAbiertoId, setGrupoAbiertoId] = useState<string | null>(null)
 
   const accesos = itemsVisibles(perfil?.rol).filter((item) => item.to !== '/')
@@ -133,8 +147,17 @@ export default function HomePage() {
   const grupoAbierto = grupos.find((grupo) => grupo.id === grupoAbiertoId) ?? null
 
   const fecha = new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+  const anio = getIsoYear(fechaLocalHoy())
   const semana = getIsoWeek(fechaLocalHoy())
   const nombre = perfil?.nombre ?? perfil?.usuario ?? ''
+
+  const presupuestoAnioActual = presupuesto.filter((f) => f.anio === anio && f.semana <= semana)
+  const racimosPresupuestados = presupuestoAnioActual.reduce((suma, f) => suma + (f.racimos_presupuestados ?? 0), 0)
+  const cajasPresupuestadas = presupuestoAnioActual.reduce((suma, f) => suma + (f.cajas_20kg_presupuestadas ?? 0), 0)
+  const cumplimientoEmbolse =
+    resumen && racimosPresupuestados > 0 ? (resumen.racimosAcumuladoAnio / racimosPresupuestados) * 100 : null
+  const cumplimientoCajas20kg =
+    resumen && cajasPresupuestadas > 0 ? (resumen.cajas20kgAcumuladoAnio / cajasPresupuestadas) * 100 : null
 
   return (
     <div>
@@ -170,10 +193,22 @@ export default function HomePage() {
         <p className="text-sm text-gray-500">Indicadores acumulados de todas las fincas. Los que aún no tienen fuente de datos se irán conectando más adelante.</p>
 
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <TarjetaKpi titulo="Cumplimiento cajas 20kg" valor={null} nota="Falta cargar el presupuesto (ppto) de cajas por finca." />
+          <TarjetaKpi
+            titulo="Cumplimiento cajas 20kg"
+            valor={cumplimientoCajas20kg !== null ? `${FORMATO_PORCENTAJE.format(cumplimientoCajas20kg)}%` : null}
+            detalle={cumplimientoCajas20kg !== null ? `Acumulado, semanas 1-${semana}` : undefined}
+            nota="Falta importar el presupuesto de cajas (Catálogo → Presupuesto)."
+            badge={cumplimientoCajas20kg !== null ? { texto: cumplimientoCajas20kg >= 100 ? 'En meta' : 'Atención', tono: cumplimientoCajas20kg >= 100 ? 'bien' : 'atencion' } : undefined}
+          />
           <TarjetaKpi titulo="Cumplimiento a cierre de año (cajas)" valor={null} nota="Falta cargar la proyección de cajas a cierre de año." />
           <TarjetaKpi titulo="Cumplimiento a cierre de año (cajas/ha)" valor={null} nota="Falta cargar el presupuesto de cajas/ha a cierre de año." />
-          <TarjetaKpi titulo="Cumplimiento embolse" valor={null} nota="Falta cargar el presupuesto de bolsas por finca." />
+          <TarjetaKpi
+            titulo="Cumplimiento embolse"
+            valor={cumplimientoEmbolse !== null ? `${FORMATO_PORCENTAJE.format(cumplimientoEmbolse)}%` : null}
+            detalle={cumplimientoEmbolse !== null ? `Racimos cosechados vs. presupuestados, semanas 1-${semana}` : undefined}
+            nota="Falta importar el presupuesto de racimos (Catálogo → Presupuesto)."
+            badge={cumplimientoEmbolse !== null ? { texto: cumplimientoEmbolse >= 100 ? 'En meta' : 'Atención', tono: cumplimientoEmbolse >= 100 ? 'bien' : 'atencion' } : undefined}
+          />
           <TarjetaKpi
             titulo="Racimos cosechados"
             valor={resumen ? FORMATO_ENTERO.format(resumen.racimosTotal) : null}
