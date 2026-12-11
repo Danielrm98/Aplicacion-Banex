@@ -382,10 +382,12 @@ export function calcularCajasExcelPorFincaSemana(
     if (cantidadCajas <= 0) continue
 
     // Mismo alias de finca unificada que usa `calcularItemsExcelPorFincaFechaMarca`
-    // (ver comentario ahí): si no se aplica, una finca con nombre viejo en el
-    // Excel y nombre nuevo ya en la app se ve como "falta" en vez de comparar
-    // contra su propio total.
-    const fincaClave = FINCAS_UNIFICADAS[finca]?.destino ?? finca
+    // (ver comentario ahí) — pero solo a partir de `fechaCorte`: antes de esa
+    // fecha, GOLONDRINA VIEJA/NUEVA y LAS GOLONDRINAS eran fincas de verdad
+    // separadas (cada una con su propia producción), así que fusionar la
+    // clave ahí sería mezclar dos totales reales distintos.
+    const unificacion = FINCAS_UNIFICADAS[finca]
+    const fincaClave = unificacion && fecha >= unificacion.fechaCorte ? unificacion.destino : finca
     const clave = `${fincaClave}|${getIsoWeek(fecha)}`
     totales.set(clave, (totales.get(clave) ?? 0) + cantidadCajas)
   }
@@ -518,11 +520,14 @@ export function calcularItemsExcelPorFincaFechaMarca(
     const cajas20kg = valorNumero(row.getCell(COL_I_CAJAS_20KG).value) ?? cantidadCajas * referencia.factor_conversion
 
     // Si el Excel todavía usa el nombre viejo de la finca (de antes de la
-    // unificación a mitad de año), se agrupa bajo el nombre nuevo: en la app
-    // (`producciones.finca`) esos días ya quedaron guardados con el nombre
-    // unificado, así que comparar con el nombre viejo literal siempre daría
-    // "Cajas app: 0" aunque el dato sí esté, solo que bajo otro nombre.
-    const fincaClave = FINCAS_UNIFICADAS[finca]?.destino ?? finca
+    // unificación a mitad de año), se agrupa bajo el nombre nuevo a partir de
+    // `fechaCorte`: en la app (`producciones.finca`) esos días ya quedaron
+    // guardados con el nombre unificado, así que comparar con el nombre
+    // viejo literal siempre daría "Cajas app: 0" aunque el dato sí esté,
+    // solo que bajo otro nombre. Antes de `fechaCorte` NO se unifica: ahí
+    // eran fincas de verdad separadas, con producción propia cada una.
+    const unificacion = FINCAS_UNIFICADAS[finca]
+    const fincaClave = unificacion && fecha >= unificacion.fechaCorte ? unificacion.destino : finca
     const clave = `${fincaClave}|${fecha}|${referencia.marca}`
     const existente = totales.get(clave) ?? { finca: fincaClave, fecha, marca: referencia.marca, cantidadCajas: 0, cajas20kg: 0 }
     existente.cantidadCajas += cantidadCajas
