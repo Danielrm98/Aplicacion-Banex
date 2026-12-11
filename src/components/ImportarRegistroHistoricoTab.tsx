@@ -153,7 +153,7 @@ export default function ImportarRegistroHistoricoTab({
         </div>
       )}
 
-      {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
+      {error && <p className="mt-3 whitespace-pre-line text-sm text-red-600">{error}</p>}
 
       {resultado && !guardadoOk && (
         <div className="mt-4 rounded-xl border border-gray-100 bg-white shadow-sm p-4">

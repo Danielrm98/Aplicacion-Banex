@@ -325,7 +325,13 @@ export async function guardarImportacionRegistroHistorico(
   userId: string,
   onProgreso?: (mensaje: string) => void,
 ): Promise<void> {
+  // Un solo día con un dato raro (ver el redondeo de más arriba: ya pasó una
+  // vez con un decimal en canastillas) NO debe cortar el resto de la
+  // importación a medias — se sigue con los demás días y, si algo falló, se
+  // avisa todo junto al final. Así nunca queda "la mitad del año sí, la
+  // mitad no" por un solo renglón problemático.
   let hechos = 0
+  const fallos: string[] = []
   for (const grupo of resultado.gruposNuevos) {
     const { data, error } = await supabase
       .from('producciones')
@@ -347,13 +353,24 @@ export async function guardarImportacionRegistroHistorico(
       })
       .select('id')
       .single()
-    if (error) throw new Error(`producciones (${grupo.finca} ${grupo.fecha}): ${error.message}`)
+    if (error) {
+      fallos.push(`${grupo.finca} ${grupo.fecha}: ${error.message}`)
+      continue
+    }
 
     if (grupo.items.length > 0) {
       const items = grupo.items.map((it) => ({ ...it, produccion_id: data.id }))
+      let errorItems: { message: string } | null = null
       for (const lote of enLotes(items, 500)) {
-        const { error: errorItems } = await supabase.from('produccion_items').insert(lote)
-        if (errorItems) throw new Error(`produccion_items (${grupo.finca} ${grupo.fecha}): ${errorItems.message}`)
+        const { error: errorLote } = await supabase.from('produccion_items').insert(lote)
+        if (errorLote) {
+          errorItems = errorLote
+          break
+        }
+      }
+      if (errorItems) {
+        fallos.push(`${grupo.finca} ${grupo.fecha} (cajas): ${errorItems.message}`)
+        continue
       }
     }
 
@@ -362,5 +379,15 @@ export async function guardarImportacionRegistroHistorico(
       onProgreso?.(`Guardados ${hechos.toLocaleString('es')} de ${resultado.gruposNuevos.length.toLocaleString('es')} día(s)...`)
     }
   }
+
+  if (fallos.length > 0) {
+    const detalle = fallos.slice(0, 15).join('\n')
+    const resto = fallos.length > 15 ? `\n...y ${fallos.length - 15} más.` : ''
+    throw new Error(
+      `Se guardaron ${hechos.toLocaleString('es')} día(s), pero ${fallos.length.toLocaleString('es')} fallaron. ` +
+        `Vuelve a subir el mismo archivo para reintentar solo esos (los que ya se guardaron no se tocan):\n${detalle}${resto}`,
+    )
+  }
+
   onProgreso?.('Listo.')
 }
