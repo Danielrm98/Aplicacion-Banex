@@ -28,7 +28,7 @@ import { normalizarReferencia } from '../lib/normalizarReferencia'
 // se puede registrar producción nueva ahí desde esa fecha en adelante, pero
 // lo ya registrado (semana 41 y anteriores) se conserva tal cual para poder
 // revisarlo por separado.
-const FINCAS_UNIFICADAS: Record<string, { destino: string; fechaCorte: string }> = {
+export const FINCAS_UNIFICADAS: Record<string, { destino: string; fechaCorte: string }> = {
   'GOLONDRINA NUEVA': { destino: 'LAS GOLONDRINAS', fechaCorte: '2026-10-12' },
   'GOLONDRINA VIEJA': { destino: 'LAS GOLONDRINAS', fechaCorte: '2026-10-12' },
   'LAS DELICIAS': { destino: 'FLORIDA', fechaCorte: '2026-10-12' },

@@ -153,6 +153,65 @@ async function traerCajasAppPorFincaSemana(): Promise<Map<string, number>> {
   return mapa
 }
 
+// El Excel maestro usa los nombres viejos para GOLONDRINA NUEVA/VIEJA y LAS
+// DELICIAS hasta donde él mismo los deja de usar, pero en la app el campo ya
+// venía registrando esos mismos días bajo el nombre unificado (LAS
+// GOLONDRINAS / FLORIDA) desde antes de lo que asumía el corte de semana 42
+// de ProductionForm.tsx. Como la importación compara nombres de finca tal
+// cual, no reconoció esos días como "ya existentes" y hay buena evidencia
+// (ver comparación Excel vs app por finca+semana) de que insertó una copia
+// extra bajo el nombre viejo, duplicando producción real. Esto lo verifica
+// cruzando, para cada fila con nombre viejo, si existe una fila con el
+// nombre unificado en la MISMA fecha exacta — solo lectura.
+const FINCAS_UNIFICADAS_IMPORT: Record<string, string> = {
+  'GOLONDRINA NUEVA': 'LAS GOLONDRINAS',
+  'GOLONDRINA VIEJA': 'LAS GOLONDRINAS',
+  'LAS DELICIAS': 'FLORIDA',
+}
+
+interface FilaAliasDuplicado {
+  idVieja: string
+  fincaVieja: string
+  idNueva: string
+  fincaNueva: string
+  fecha: string
+  cajasVieja: number
+  cajasNueva: number
+}
+
+async function traerDuplicadosPorAliasUnificacion(): Promise<FilaAliasDuplicado[]> {
+  const nombresViejos = Object.keys(FINCAS_UNIFICADAS_IMPORT)
+  const { data, error } = await supabase
+    .from('producciones')
+    .select('id, finca, fecha, items:produccion_items(cantidad_cajas)')
+    .in('finca', nombresViejos)
+  if (error) throw new Error(`No se pudo leer producciones: ${error.message}`)
+  const viejas = (data ?? []) as { id: string; finca: string; fecha: string; items: { cantidad_cajas: number }[] }[]
+
+  const resultados: FilaAliasDuplicado[] = []
+  for (const vieja of viejas) {
+    const fincaNueva = FINCAS_UNIFICADAS_IMPORT[vieja.finca]
+    const { data: nuevas, error: errorNueva } = await supabase
+      .from('producciones')
+      .select('id, items:produccion_items(cantidad_cajas)')
+      .eq('finca', fincaNueva)
+      .eq('fecha', vieja.fecha)
+    if (errorNueva) throw new Error(`No se pudo leer ${fincaNueva} ${vieja.fecha}: ${errorNueva.message}`)
+    for (const nueva of (nuevas ?? []) as { id: string; items: { cantidad_cajas: number }[] }[]) {
+      resultados.push({
+        idVieja: vieja.id,
+        fincaVieja: vieja.finca,
+        idNueva: nueva.id,
+        fincaNueva,
+        fecha: vieja.fecha,
+        cajasVieja: (vieja.items ?? []).reduce((s, it) => s + it.cantidad_cajas, 0),
+        cajasNueva: (nueva.items ?? []).reduce((s, it) => s + it.cantidad_cajas, 0),
+      })
+    }
+  }
+  return resultados.sort((a, b) => a.fecha.localeCompare(b.fecha))
+}
+
 export default function ImportarRegistroHistoricoTab({
   fincasValidas,
   referenciasValidas,
@@ -174,7 +233,54 @@ export default function ImportarRegistroHistoricoTab({
   const [cargandoDetalle, setCargandoDetalle] = useState(false)
   const [comparacion, setComparacion] = useState<ComparacionCajas[] | null>(null)
   const [comparando, setComparando] = useState(false)
+  const [aliasDuplicados, setAliasDuplicados] = useState<FilaAliasDuplicado[] | null>(null)
+  const [verificandoAlias, setVerificandoAlias] = useState(false)
+  const [borrandoAlias, setBorrandoAlias] = useState(false)
+  const [progresoAlias, setProgresoAlias] = useState<string[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
+
+  async function verificarAlias() {
+    setVerificandoAlias(true)
+    setError(null)
+    setProgresoAlias([])
+    try {
+      const resultadoAlias = await traerDuplicadosPorAliasUnificacion()
+      setAliasDuplicados(resultadoAlias)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo verificar los alias de finca unificada.')
+    } finally {
+      setVerificandoAlias(false)
+    }
+  }
+
+  async function borrarAlias() {
+    if (!aliasDuplicados || aliasDuplicados.length === 0) return
+    const totalCajas = aliasDuplicados.reduce((s, d) => s + d.cajasVieja, 0)
+    if (
+      !confirm(
+        `¿Borrar ${aliasDuplicados.length} registro(s) guardados bajo el nombre viejo (GOLONDRINA NUEVA/VIEJA/LAS DELICIAS), con ${totalCajas.toLocaleString('es')} cajas en total? Cada uno tiene una fila confirmada con el nombre unificado (LAS GOLONDRINAS/FLORIDA) en la MISMA fecha exacta, que se deja intacta. No se puede deshacer.`,
+      )
+    )
+      return
+    setBorrandoAlias(true)
+    setProgresoAlias([])
+    setError(null)
+    try {
+      for (const d of aliasDuplicados) {
+        const { error: errorBorrar } = await supabase.from('producciones').delete().eq('id', d.idVieja)
+        if (errorBorrar) throw new Error(`No se pudo borrar ${d.fincaVieja} ${d.fecha}: ${errorBorrar.message}`)
+        setProgresoAlias((prev) => [
+          ...prev,
+          `Borrado ${d.fincaVieja} — ${d.fecha} (${d.cajasVieja.toLocaleString('es')} cajas), se dejó ${d.fincaNueva} intacto.`,
+        ])
+      }
+      setAliasDuplicados([])
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudieron borrar los registros con nombre viejo.')
+    } finally {
+      setBorrandoAlias(false)
+    }
+  }
 
   async function procesarArchivo(file: File) {
     setError(null)
@@ -289,6 +395,74 @@ export default function ImportarRegistroHistoricoTab({
         quieras, nunca duplica. El transporte (placa, sello, contenedor, horas) no viene en este Excel con ese nivel
         de detalle, así que esta importación no lo incluye.
       </p>
+
+      <div className="mb-4 rounded-xl border border-gray-100 bg-white shadow-sm p-4">
+        <SectionHeading>Verificar duplicados por unificación de fincas</SectionHeading>
+        <p className="mb-3 text-sm text-gray-600">
+          GOLONDRINA NUEVA, GOLONDRINA VIEJA y LAS DELICIAS se unificaron en LAS GOLONDRINAS/FLORIDA. El Excel y la
+          app no cambiaron esos nombres al mismo tiempo, así que la importación pudo no reconocer un día ya
+          capturado bajo el nombre nuevo y guardarlo de nuevo bajo el nombre viejo. Esto busca, solo lectura, filas
+          con el nombre viejo que tengan una fila con el nombre unificado en la misma fecha exacta.
+        </p>
+        <button
+          onClick={verificarAlias}
+          disabled={verificandoAlias}
+          className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 shadow-sm transition-colors hover:bg-gray-50 disabled:opacity-50"
+        >
+          {verificandoAlias ? 'Verificando...' : 'Verificar'}
+        </button>
+
+        {aliasDuplicados && aliasDuplicados.length === 0 && (
+          <p className="mt-3 text-xs text-green-700">No se encontró ninguna coincidencia.</p>
+        )}
+
+        {aliasDuplicados && aliasDuplicados.length > 0 && (
+          <>
+            <div className="mt-3 max-h-64 overflow-y-auto rounded-lg border border-gray-100">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-gray-200 bg-gray-50 text-left text-gray-500">
+                    <th className="px-3 py-2 font-medium">Fecha</th>
+                    <th className="px-2 py-2 font-medium">Nombre viejo</th>
+                    <th className="px-2 py-2 text-right font-medium">Cajas (viejo)</th>
+                    <th className="px-2 py-2 font-medium">Nombre unificado</th>
+                    <th className="px-2 py-2 text-right font-medium">Cajas (unificado)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {aliasDuplicados.map((d) => (
+                    <tr key={d.idVieja} className="border-b border-gray-100">
+                      <td className="px-3 py-1.5 text-gray-900">{d.fecha}</td>
+                      <td className="px-2 py-1.5 text-gray-700">{d.fincaVieja}</td>
+                      <td className="px-2 py-1.5 text-right text-gray-700">{d.cajasVieja.toLocaleString('es')}</td>
+                      <td className="px-2 py-1.5 text-gray-700">{d.fincaNueva}</td>
+                      <td className="px-2 py-1.5 text-right text-gray-700">{d.cajasNueva.toLocaleString('es')}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <button
+              onClick={borrarAlias}
+              disabled={borrandoAlias}
+              className="mt-3 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-red-700 disabled:opacity-50"
+            >
+              {borrandoAlias ? 'Borrando...' : `Borrar las ${aliasDuplicados.length} copias con nombre viejo`}
+            </button>
+            <p className="mt-1 text-xs text-gray-500">
+              Borra solo la fila con el nombre viejo; la fila con el nombre unificado (la que queda viva en Historial)
+              nunca se toca.
+            </p>
+            {progresoAlias.length > 0 && (
+              <ul className="mt-2 space-y-0.5 text-xs text-gray-600">
+                {progresoAlias.map((linea, i) => (
+                  <li key={i}>{linea}</li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </div>
 
       {!resultado && (
         <div

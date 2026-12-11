@@ -12,6 +12,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { fechaDeSemanaIso, getIsoWeek } from './isoWeek'
 import { claveMarca, marcaBase } from './importarPlanDiaExcel'
 import { enLotes } from './importarEscaleraExcel'
+import { FINCAS_UNIFICADAS } from '../components/ProductionForm'
 import { SEMANAS_RACIMO, type Referencia } from '../types/produccion'
 
 const HOJA_RACIMOS = 'BD Racimos Diario'
@@ -209,8 +210,17 @@ export function procesarLibroRegistroHistorico(
       continue
     }
 
+    // GOLONDRINA NUEVA/VIEJA y LAS DELICIAS se unificaron en LAS
+    // GOLONDRINAS/FLORIDA en la app antes de lo que el Excel cambió sus
+    // propios nombres — si ese mismo día ya existe bajo el nombre unificado,
+    // es el mismo registro real, no uno nuevo (ver FINCAS_UNIFICADAS_IMPORT
+    // en ImportarRegistroHistoricoTab.tsx, donde se encontró y corrigió este
+    // caso después de que la importación ya hubiera duplicado varias
+    // semanas).
     const clave = `${finca}|${fecha}`
-    if (fincaFechaExistentes.has(clave)) {
+    const fincaUnificada = FINCAS_UNIFICADAS[finca]?.destino
+    const claveUnificada = fincaUnificada ? `${fincaUnificada}|${fecha}` : null
+    if (fincaFechaExistentes.has(clave) || (claveUnificada !== null && fincaFechaExistentes.has(claveUnificada))) {
       diasOmitidosPorExistente++
       clavesYaExistentesVistas.add(clave)
       continue
