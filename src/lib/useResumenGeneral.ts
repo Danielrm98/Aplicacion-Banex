@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react'
 import { supabase } from './supabaseClient'
 import { leerCacheLocal } from './consultaConCache'
 import { getIsoWeek, getIsoYear } from './isoWeek'
-import { fechaLocalHoy } from './fechaLocal'
 
 export interface RacimosPorEdad {
   7: number
@@ -13,32 +12,58 @@ export interface RacimosPorEdad {
   12: number
 }
 
+export interface ResumenSemana {
+  anio: number
+  semana: number
+  racimosPorEdad: RacimosPorEdad
+  cajas20kg: number
+}
+
 export interface ResumenGeneral {
+  // Una entrada por año+semana con datos capturados, para poder sumar
+  // cualquier rango de semanas que el usuario elija (filtro "comparar
+  // semana X a semana Y" en Inicio) sin tener que volver a consultar
+  // Supabase cada vez que cambia el rango.
+  porSemana: ResumenSemana[]
+}
+
+export interface RangoResumen {
   racimosTotal: number
   racimosPorEdad: RacimosPorEdad
-  // Acumulado del año en curso, desde la semana 1 hasta la semana actual —
-  // para comparar contra el presupuesto del mismo rango de semanas.
-  racimosAcumuladoAnio: number
-  cajas20kgAcumuladoAnio: number
+  cajas20kg: number
+}
+
+const CERO_POR_EDAD: RacimosPorEdad = { 7: 0, 8: 0, 9: 0, 10: 0, 11: 0, 12: 0 }
+
+/** Suma todas las semanas de `porSemana` cuyo año sea `anio` y cuya semana
+ * esté entre `desde` y `hasta` (ambas inclusive). */
+export function sumarRangoSemanas(porSemana: ResumenSemana[], anio: number, desde: number, hasta: number): RangoResumen {
+  const porEdad: RacimosPorEdad = { ...CERO_POR_EDAD }
+  let cajas20kg = 0
+  for (const s of porSemana) {
+    if (s.anio !== anio || s.semana < desde || s.semana > hasta) continue
+    porEdad[7] += s.racimosPorEdad[7]
+    porEdad[8] += s.racimosPorEdad[8]
+    porEdad[9] += s.racimosPorEdad[9]
+    porEdad[10] += s.racimosPorEdad[10]
+    porEdad[11] += s.racimosPorEdad[11]
+    porEdad[12] += s.racimosPorEdad[12]
+    cajas20kg += s.cajas20kg
+  }
+  const racimosTotal = porEdad[7] + porEdad[8] + porEdad[9] + porEdad[10] + porEdad[11] + porEdad[12]
+  return { racimosTotal, racimosPorEdad: porEdad, cajas20kg }
 }
 
 const CLAVE_CACHE = 'approban_cache_resumen_general'
 const TAMANO_PAGINA = 1000
 
 /** Suma racimos cosechados por edad (7-12 semanas) y cajas de 20kg de
- * TODAS las producciones (todas las fincas, todo el histórico), paginado
- * con `.order('id')` como desempate estable, igual que el resto de
- * consultas sobre `producciones` que ya superan las 1000 filas por página
- * de PostgREST. De paso acumula el total del año en curso hasta la semana
- * actual, para comparar contra el presupuesto. */
+ * TODAS las producciones (todas las fincas, todo el histórico), agrupado
+ * por año+semana, paginado con `.order('id')` como desempate estable —
+ * igual que el resto de consultas sobre `producciones` que ya superan las
+ * 1000 filas por página de PostgREST. */
 async function calcular(): Promise<ResumenGeneral> {
-  const hoy = fechaLocalHoy()
-  const anioActual = getIsoYear(hoy)
-  const semanaActual = getIsoWeek(hoy)
-
-  const porEdad: RacimosPorEdad = { 7: 0, 8: 0, 9: 0, 10: 0, 11: 0, 12: 0 }
-  let racimosAcumuladoAnio = 0
-  let cajas20kgAcumuladoAnio = 0
+  const porSemana = new Map<string, ResumenSemana>()
   let desde = 0
   for (;;) {
     const { data, error } = await supabase
@@ -50,33 +75,27 @@ async function calcular(): Promise<ResumenGeneral> {
       .range(desde, desde + TAMANO_PAGINA - 1)
     if (error) throw new Error(error.message)
     for (const fila of data ?? []) {
-      const racimosFila =
-        (fila.racimos_semana_7 ?? 0) +
-        (fila.racimos_semana_8 ?? 0) +
-        (fila.racimos_semana_9 ?? 0) +
-        (fila.racimos_semana_10 ?? 0) +
-        (fila.racimos_semana_11 ?? 0) +
-        (fila.racimos_semana_12 ?? 0)
-      porEdad[7] += fila.racimos_semana_7 ?? 0
-      porEdad[8] += fila.racimos_semana_8 ?? 0
-      porEdad[9] += fila.racimos_semana_9 ?? 0
-      porEdad[10] += fila.racimos_semana_10 ?? 0
-      porEdad[11] += fila.racimos_semana_11 ?? 0
-      porEdad[12] += fila.racimos_semana_12 ?? 0
+      const anio = getIsoYear(fila.fecha)
+      const semana = fila.semana ?? getIsoWeek(fila.fecha)
+      const clave = `${anio}-${semana}`
+      const acumulado = porSemana.get(clave) ?? { anio, semana, racimosPorEdad: { ...CERO_POR_EDAD }, cajas20kg: 0 }
 
-      const semanaFila = fila.semana ?? getIsoWeek(fila.fecha)
-      if (getIsoYear(fila.fecha) === anioActual && semanaFila <= semanaActual) {
-        racimosAcumuladoAnio += racimosFila
-        for (const item of fila.items ?? []) {
-          cajas20kgAcumuladoAnio += item.cajas_20kg ?? 0
-        }
+      acumulado.racimosPorEdad[7] += fila.racimos_semana_7 ?? 0
+      acumulado.racimosPorEdad[8] += fila.racimos_semana_8 ?? 0
+      acumulado.racimosPorEdad[9] += fila.racimos_semana_9 ?? 0
+      acumulado.racimosPorEdad[10] += fila.racimos_semana_10 ?? 0
+      acumulado.racimosPorEdad[11] += fila.racimos_semana_11 ?? 0
+      acumulado.racimosPorEdad[12] += fila.racimos_semana_12 ?? 0
+      for (const item of fila.items ?? []) {
+        acumulado.cajas20kg += item.cajas_20kg ?? 0
       }
+
+      porSemana.set(clave, acumulado)
     }
     if (!data || data.length < TAMANO_PAGINA) break
     desde += TAMANO_PAGINA
   }
-  const racimosTotal = porEdad[7] + porEdad[8] + porEdad[9] + porEdad[10] + porEdad[11] + porEdad[12]
-  return { racimosTotal, racimosPorEdad: porEdad, racimosAcumuladoAnio, cajas20kgAcumuladoAnio }
+  return { porSemana: [...porSemana.values()] }
 }
 
 /** Resumen general para la landing de Inicio. Cache-first (igual que

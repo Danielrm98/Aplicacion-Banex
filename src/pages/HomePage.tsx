@@ -7,8 +7,10 @@ import { itemsVisibles } from '../components/Layout'
 import { getIsoWeek, getIsoYear } from '../lib/isoWeek'
 import { fechaLocalHoy } from '../lib/fechaLocal'
 import { BANEX_LOGO_URL } from '../lib/logo'
-import { useResumenGeneral, type RacimosPorEdad } from '../lib/useResumenGeneral'
+import { useResumenGeneral, sumarRangoSemanas, type RacimosPorEdad } from '../lib/useResumenGeneral'
 import { usePresupuestoSemana } from '../lib/usePresupuestoSemana'
+
+const SEMANAS_DISPONIBLES = Array.from({ length: 53 }, (_, i) => i + 1)
 
 const FORMATO_ENTERO = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 })
 const FORMATO_UN_DECIMAL = new Intl.NumberFormat('es-CO', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
@@ -152,25 +154,32 @@ export default function HomePage() {
   const semana = getIsoWeek(fechaLocalHoy())
   const nombre = perfil?.nombre ?? perfil?.usuario ?? ''
 
-  const presupuestoAnioActual = presupuesto.filter((f) => f.anio === anio && f.semana <= semana)
-  const racimosPresupuestados = presupuestoAnioActual.reduce((suma, f) => suma + (f.racimos_presupuestados ?? 0), 0)
-  const cajasPresupuestadas = presupuestoAnioActual.reduce((suma, f) => suma + (f.cajas_20kg_presupuestadas ?? 0), 0)
-  const cumplimientoEmbolse =
-    resumen && racimosPresupuestados > 0 ? (resumen.racimosAcumuladoAnio / racimosPresupuestados) * 100 : null
-  const cumplimientoCajas20kg =
-    resumen && cajasPresupuestadas > 0 ? (resumen.cajas20kgAcumuladoAnio / cajasPresupuestadas) * 100 : null
+  // Filtro "comparar semana X a semana Y" del Resumen general — por defecto
+  // es el año a la fecha (semana 1 a la actual), pero el usuario puede
+  // acotarlo para comparar cualquier rango de semanas entre sí.
+  const [semanaDesde, setSemanaDesde] = useState(1)
+  const [semanaHasta, setSemanaHasta] = useState(semana)
+  const esRangoPorDefecto = semanaDesde === 1 && semanaHasta === semana
 
-  // "A cierre de año": lo real acumulado hasta hoy contra el presupuesto de
-  // las 52 semanas completas (no solo hasta la semana actual) — por eso da
-  // un % distinto (más bajo, normalmente) al de "Cumplimiento cajas 20kg".
+  const rango = resumen ? sumarRangoSemanas(resumen.porSemana, anio, semanaDesde, semanaHasta) : null
+
+  const presupuestoRango = presupuesto.filter((f) => f.anio === anio && f.semana >= semanaDesde && f.semana <= semanaHasta)
+  const racimosPresupuestados = presupuestoRango.reduce((suma, f) => suma + (f.racimos_presupuestados ?? 0), 0)
+  const cajasPresupuestadas = presupuestoRango.reduce((suma, f) => suma + (f.cajas_20kg_presupuestadas ?? 0), 0)
+  const cumplimientoEmbolse = rango && racimosPresupuestados > 0 ? (rango.racimosTotal / racimosPresupuestados) * 100 : null
+  const cumplimientoCajas20kg = rango && cajasPresupuestadas > 0 ? (rango.cajas20kg / cajasPresupuestadas) * 100 : null
+
+  // "A cierre de año": lo real del rango elegido contra el presupuesto de
+  // las 52 semanas completas (no solo las del rango) — por eso da un %
+  // distinto (más bajo, normalmente) al de "Cumplimiento cajas 20kg".
   const presupuestoAnioCompleto = presupuesto.filter((f) => f.anio === anio)
   const cajasPresupuestadasAnioCompleto = presupuestoAnioCompleto.reduce((suma, f) => suma + (f.cajas_20kg_presupuestadas ?? 0), 0)
   const cajasHaPresupuestadasAnioCompleto = presupuestoAnioCompleto.reduce((suma, f) => suma + (f.cajas_ha_presupuestadas ?? 0), 0)
   const hectareasReales = fincas.reduce((suma, f) => suma + (f.hectareas ?? 0), 0)
 
   const cumplimientoCierreAnioCajas =
-    resumen && cajasPresupuestadasAnioCompleto > 0 ? (resumen.cajas20kgAcumuladoAnio / cajasPresupuestadasAnioCompleto) * 100 : null
-  const cajasHaReal = resumen && hectareasReales > 0 ? resumen.cajas20kgAcumuladoAnio / hectareasReales : null
+    rango && cajasPresupuestadasAnioCompleto > 0 ? (rango.cajas20kg / cajasPresupuestadasAnioCompleto) * 100 : null
+  const cajasHaReal = rango && hectareasReales > 0 ? rango.cajas20kg / hectareasReales : null
   const cumplimientoCierreAnioCajasHa =
     cajasHaReal !== null && cajasHaPresupuestadasAnioCompleto > 0 ? (cajasHaReal / cajasHaPresupuestadasAnioCompleto) * 100 : null
 
@@ -201,19 +210,68 @@ export default function HomePage() {
             <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">✓ Todo sincronizado</span>
           )}
         </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold w-fit">
+          <span className="text-banex-100">Comparar semanas</span>
+          <select
+            value={semanaDesde}
+            onChange={(e) => {
+              const v = Number(e.target.value)
+              setSemanaDesde(v)
+              if (v > semanaHasta) setSemanaHasta(v)
+            }}
+            className="rounded-md border border-white/30 bg-white/10 px-1.5 py-0.5 text-white focus:outline-none [&>option]:text-gray-900"
+          >
+            {SEMANAS_DISPONIBLES.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+          <span className="text-banex-100">a</span>
+          <select
+            value={semanaHasta}
+            onChange={(e) => {
+              const v = Number(e.target.value)
+              setSemanaHasta(v)
+              if (v < semanaDesde) setSemanaDesde(v)
+            }}
+            className="rounded-md border border-white/30 bg-white/10 px-1.5 py-0.5 text-white focus:outline-none [&>option]:text-gray-900"
+          >
+            {SEMANAS_DISPONIBLES.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+          {!esRangoPorDefecto && (
+            <button
+              type="button"
+              onClick={() => {
+                setSemanaDesde(1)
+                setSemanaHasta(semana)
+              }}
+              className="text-banex-100 underline decoration-dotted underline-offset-2 hover:text-white"
+            >
+              Restablecer
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="mt-8">
         <h2 className="text-lg font-bold text-banex-900">Resumen general</h2>
-        <p className="text-sm text-gray-500">Indicadores acumulados de todas las fincas. Los que aún no tienen fuente de datos se irán conectando más adelante.</p>
+        <p className="text-sm text-gray-500">
+          Indicadores de semanas {semanaDesde} a {semanaHasta}. Los que aún no tienen fuente de datos se irán conectando más adelante.
+        </p>
 
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <TarjetaKpi
             titulo="Cumplimiento cajas 20kg"
             valor={cumplimientoCajas20kg !== null ? `${FORMATO_PORCENTAJE.format(cumplimientoCajas20kg)}%` : null}
             detalle={
-              cumplimientoCajas20kg !== null && resumen
-                ? `${FORMATO_ENTERO.format(resumen.cajas20kgAcumuladoAnio)} de ${FORMATO_ENTERO.format(cajasPresupuestadas)} cajas ppto.`
+              cumplimientoCajas20kg !== null && rango
+                ? `${FORMATO_ENTERO.format(rango.cajas20kg)} de ${FORMATO_ENTERO.format(cajasPresupuestadas)} cajas ppto.`
                 : undefined
             }
             nota="Falta importar el presupuesto de cajas (Catálogo → Presupuesto)."
@@ -223,8 +281,8 @@ export default function HomePage() {
             titulo="Cumplimiento a cierre de año (cajas)"
             valor={cumplimientoCierreAnioCajas !== null ? `${FORMATO_PORCENTAJE.format(cumplimientoCierreAnioCajas)}%` : null}
             detalle={
-              cumplimientoCierreAnioCajas !== null && resumen
-                ? `${FORMATO_ENTERO.format(resumen.cajas20kgAcumuladoAnio)} de ${FORMATO_ENTERO.format(cajasPresupuestadasAnioCompleto)} cajas ppto. proyectadas`
+              cumplimientoCierreAnioCajas !== null && rango
+                ? `${FORMATO_ENTERO.format(rango.cajas20kg)} de ${FORMATO_ENTERO.format(cajasPresupuestadasAnioCompleto)} cajas ppto. proyectadas`
                 : undefined
             }
             nota="Falta importar el presupuesto de cajas (Catálogo → Presupuesto)."
@@ -253,8 +311,8 @@ export default function HomePage() {
             titulo="Cumplimiento embolse"
             valor={cumplimientoEmbolse !== null ? `${FORMATO_PORCENTAJE.format(cumplimientoEmbolse)}%` : null}
             detalle={
-              cumplimientoEmbolse !== null && resumen
-                ? `${FORMATO_ENTERO.format(resumen.racimosAcumuladoAnio)} de ${FORMATO_ENTERO.format(racimosPresupuestados)} racimos ppto.`
+              cumplimientoEmbolse !== null && rango
+                ? `${FORMATO_ENTERO.format(rango.racimosTotal)} de ${FORMATO_ENTERO.format(racimosPresupuestados)} racimos ppto.`
                 : undefined
             }
             nota="Falta importar el presupuesto de racimos (Catálogo → Presupuesto)."
@@ -262,10 +320,10 @@ export default function HomePage() {
           />
           <TarjetaKpi
             titulo="Racimos cosechados"
-            valor={resumen ? FORMATO_ENTERO.format(resumen.racimosTotal) : null}
-            detalle={resumen ? 'Acumulado, todas las fincas' : undefined}
+            valor={rango ? FORMATO_ENTERO.format(rango.racimosTotal) : null}
+            detalle={rango ? `Acumulado, semanas ${semanaDesde}-${semanaHasta}` : undefined}
           >
-            {resumen && <DistribucionEdadRacimos porEdad={resumen.racimosPorEdad} total={resumen.racimosTotal} />}
+            {rango && <DistribucionEdadRacimos porEdad={rango.racimosPorEdad} total={rango.racimosTotal} />}
           </TarjetaKpi>
           <TarjetaKpi
             titulo="Rechazo por calidad"
