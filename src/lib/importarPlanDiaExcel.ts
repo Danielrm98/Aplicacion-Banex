@@ -42,7 +42,7 @@ function diaDeTexto(texto: string): string | null {
 // y "CODOR13X1,3" (punto o coma como separador decimal, según de dónde
 // venga el archivo) calzan igual, sin importar cuál haya usado quien
 // armó el Excel.
-function claveMarca(texto: string): string {
+export function claveMarca(texto: string): string {
   return normalizar(texto).replace(/[^A-Z0-9]/g, '')
 }
 
@@ -52,7 +52,7 @@ function claveMarca(texto: string): string {
 // base de la marca. Se aplica a los DOS lados al comparar (ver
 // `mapaReferencias` más abajo): ni el Excel ni el catálogo tienen por qué
 // usar el mismo sufijo para la misma marca.
-function marcaBase(texto: string): string {
+export function marcaBase(texto: string): string {
   return texto.trim().replace(/\s+(?:[xX]\s*\d+(?:[.,]\d+)?|[vV]\d+)\s*$/, '').trim()
 }
 

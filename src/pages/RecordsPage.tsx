@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react'
 import FiltersBar from '../components/FiltersBar'
 import ProductionList from '../components/ProductionList'
+import TabButton from '../components/TabButton'
+import ImportarRegistroHistoricoTab from '../components/ImportarRegistroHistoricoTab'
 import { useProducciones, type Filtros } from '../lib/useProducciones'
 import { useReferencias } from '../lib/useReferencias'
 import { useFincas } from '../lib/useFincas'
@@ -9,6 +11,7 @@ import type { Produccion, Referencia } from '../types/produccion'
 import type { Finca } from '../types/finca'
 
 export default function RecordsPage() {
+  const [vista, setVista] = useState<'historial' | 'importar'>('historial')
   const [filtros, setFiltros] = useState<Filtros>({})
   const { registros, loading, error, refetch } = useProducciones(filtros)
   const { referencias } = useReferencias()
@@ -32,39 +35,54 @@ export default function RecordsPage() {
         <p className="text-sm text-gray-500">{registros.length} registro(s) · {filas.length} línea(s)</p>
       </div>
 
-      <FiltersBar filtros={filtros} onChange={setFiltros} />
+      <div className="mb-4 flex gap-1 border-b border-gray-200">
+        <TabButton active={vista === 'historial'} onClick={() => setVista('historial')}>
+          Historial
+        </TabButton>
+        <TabButton active={vista === 'importar'} onClick={() => setVista('importar')}>
+          Importar histórico
+        </TabButton>
+      </div>
 
-      {loading ? (
-        <p className="py-8 text-center text-sm text-gray-500">Cargando...</p>
-      ) : gruposPorSemana.length === 0 && error ? (
-        <p className="py-8 text-center text-sm text-red-600">{error}</p>
-      ) : gruposPorSemana.length === 0 ? (
-        <p className="py-8 text-center text-sm text-gray-500">No hay registros para los filtros seleccionados.</p>
+      {vista === 'importar' ? (
+        <ImportarRegistroHistoricoTab fincasValidas={fincas.map((f) => f.nombre)} referenciasValidas={referencias} />
       ) : (
-        <div className="flex flex-col gap-3">
-          {error && (
-            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
-              No se pudo actualizar ({error}); se muestra lo último guardado en este celular.
-            </p>
-          )}
-          {gruposPorSemana.map(([semana, regs], idx) => (
-            <WeekGroup
-              key={semana}
-              semana={semana}
-              registros={regs}
-              referencias={referencias}
-              fincas={fincas}
-              onChanged={refetch}
-              defaultExpanded={idx === 0}
-            />
-          ))}
+        <>
+          <FiltersBar filtros={filtros} onChange={setFiltros} />
 
-          <datalist id="referencias-catalogo">
-            {referencias.map((r) => (
-              <option key={r.marca} value={r.marca} />
-            ))}
-          </datalist>
-        </div>
+          {loading ? (
+            <p className="py-8 text-center text-sm text-gray-500">Cargando...</p>
+          ) : gruposPorSemana.length === 0 && error ? (
+            <p className="py-8 text-center text-sm text-red-600">{error}</p>
+          ) : gruposPorSemana.length === 0 ? (
+            <p className="py-8 text-center text-sm text-gray-500">No hay registros para los filtros seleccionados.</p>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {error && (
+                <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
+                  No se pudo actualizar ({error}); se muestra lo último guardado en este celular.
+                </p>
+              )}
+              {gruposPorSemana.map(([semana, regs], idx) => (
+                <WeekGroup
+                  key={semana}
+                  semana={semana}
+                  registros={regs}
+                  referencias={referencias}
+                  fincas={fincas}
+                  onChanged={refetch}
+                  defaultExpanded={idx === 0}
+                />
+              ))}
+
+              <datalist id="referencias-catalogo">
+                {referencias.map((r) => (
+                  <option key={r.marca} value={r.marca} />
+                ))}
+              </datalist>
+            </div>
+          )}
+        </>
       )}
     </div>
   )

@@ -28,3 +28,36 @@ export function anioDeSemana(fecha: string, semana: number): number {
   if (semanaFecha - semana > 26) return anio + 1
   return anio
 }
+
+/** Lunes de la semana ISO `semana` del año ISO `anio` (el 4 de enero siempre
+ * cae en la semana 1, así que su lunes es el punto de partida). */
+function lunesDeSemanaIso(anio: number, semana: number): Date {
+  const enero4 = new Date(Date.UTC(anio, 0, 4))
+  const diaEnero4 = (enero4.getUTCDay() + 6) % 7
+  const lunesSemana1 = new Date(enero4)
+  lunesSemana1.setUTCDate(enero4.getUTCDate() - diaEnero4)
+  const lunes = new Date(lunesSemana1)
+  lunes.setUTCDate(lunesSemana1.getUTCDate() + (semana - 1) * 7)
+  return lunes
+}
+
+function formatoFecha(date: Date): string {
+  const anio = date.getUTCFullYear()
+  const mes = String(date.getUTCMonth() + 1).padStart(2, '0')
+  const dia = String(date.getUTCDate()).padStart(2, '0')
+  return `${anio}-${mes}-${dia}`
+}
+
+/**
+ * Inversa de `getIsoWeek`/`getIsoYear`: dado un año y semana ISO, y el índice
+ * del día dentro de esa semana (Lunes=0 ... Domingo=6), devuelve la fecha de
+ * calendario. Puede caer en el año de calendario anterior o siguiente cerca
+ * de los bordes de año (p. ej. el lunes de la semana 1 de un año puede ser
+ * en diciembre del año de calendario previo) — eso es correcto, es lo mismo
+ * que hace `getIsoYear` al revés.
+ */
+export function fechaDeSemanaIso(anio: number, semana: number, diaIndiceIso: number): string {
+  const fecha = lunesDeSemanaIso(anio, semana)
+  fecha.setUTCDate(fecha.getUTCDate() + diaIndiceIso)
+  return formatoFecha(fecha)
+}

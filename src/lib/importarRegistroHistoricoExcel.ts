@@ -1,0 +1,344 @@
+// Carga, en el navegador, el histórico de "Registrar" (producciones /
+// produccion_items) desde el Excel maestro de siempre ("BD Racimos Diario" +
+// "BD Producción Diaria") — la app solo tiene datos reales desde que se
+// empezó a usar, y este módulo rellena lo de antes sin tocar nunca una
+// finca+fecha que ya tenga un registro guardado (ni las de antes de usar la
+// app si ya se cargaron una vez, ni las capturadas a mano después). Mismo
+// patrón de dos pasos que importarEscaleraExcel.ts/importarPlanDiaExcel.ts:
+// procesar (sin escribir nada) -> vista previa -> confirmar y recién ahí
+// guardar.
+import ExcelJS from 'exceljs'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { fechaDeSemanaIso, getIsoWeek } from './isoWeek'
+import { claveMarca, marcaBase } from './importarPlanDiaExcel'
+import { enLotes } from './importarEscaleraExcel'
+import { SEMANAS_RACIMO, type Referencia } from '../types/produccion'
+
+const HOJA_RACIMOS = 'BD Racimos Diario'
+const HOJA_ITEMS = 'BD Producción Diaria'
+const FILA_INICIO_DATOS = 5
+
+// BD Racimos Diario: una fila por día+finca.
+const COL_R_ANIO = 1
+const COL_R_SEMANA = 2
+const COL_R_DIA = 3
+const COL_R_FINCA = 4
+const COLS_R_EDAD: Record<(typeof SEMANAS_RACIMO)[number], number> = { 7: 5, 8: 6, 9: 7, 10: 8, 11: 9, 12: 10 }
+const COL_R_RECUSADOS = 13
+const COL_R_CANASTILLAS = 19
+const COL_R_FRUTA_NO_VENDIDA = 20
+const COL_R_MANOS = 23
+
+// BD Producción Diaria: una fila por día+finca+referencia.
+const COL_I_ANIO = 1
+const COL_I_SEMANA = 2
+const COL_I_DIA = 3
+const COL_I_FINCA = 5
+const COL_I_REFERENCIA = 6
+const COL_I_PESO_NETO = 9
+const COL_I_CAJAS_PROCESADAS = 10
+const COL_I_CAJAS_20KG = 15
+
+const DIAS_ISO: Record<string, number> = {
+  LUNES: 0,
+  MARTES: 1,
+  MIERCOLES: 2,
+  JUEVES: 3,
+  VIERNES: 4,
+  SABADO: 5,
+  DOMINGO: 6,
+}
+
+function normalizar(texto: string): string {
+  return texto
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, ' ')
+}
+
+function valorTexto(v: ExcelJS.CellValue): string {
+  if (v === null || v === undefined) return ''
+  if (typeof v === 'string') return v
+  if (typeof v === 'number') return String(v)
+  if (typeof v === 'object') {
+    if ('richText' in v && Array.isArray((v as { richText: { text: string }[] }).richText)) {
+      return (v as { richText: { text: string }[] }).richText.map((p) => p.text).join('')
+    }
+    if ('result' in v) return valorTexto((v as { result: ExcelJS.CellValue }).result)
+  }
+  return ''
+}
+
+function valorNumero(v: ExcelJS.CellValue): number | null {
+  if (typeof v === 'number') return v
+  if (v && typeof v === 'object' && 'result' in v) {
+    const r = (v as { result: ExcelJS.CellValue }).result
+    return typeof r === 'number' ? r : null
+  }
+  return null
+}
+
+/**
+ * Año+Semana+Día(nombre) -> fecha de calendario, con numeración ISO (mismo
+ * criterio que ya usa toda la app). Hay 6 filas en todo el archivo (semana
+ * 14) con el texto "Domingo anterior": el domingo que cierra la semana
+ * previa, anotado dentro del bloque de la semana siguiente — se resuelve
+ * restándole un día al lunes de esa semana en vez de sumarle el índice de
+ * domingo, así cae siempre en el domingo correcto sin importar el cruce de
+ * año. Un nombre de día que no se reconoce devuelve null (la fila se omite).
+ */
+function fechaDeFila(anio: number, semana: number, diaTexto: string): string | null {
+  const normalizado = normalizar(diaTexto)
+  const esAnterior = normalizado.endsWith(' ANTERIOR')
+  const nombreBase = esAnterior ? normalizado.slice(0, -' ANTERIOR'.length).trim() : normalizado
+  const indice = DIAS_ISO[nombreBase]
+  if (indice === undefined) return null
+  return fechaDeSemanaIso(anio, semana, esAnterior ? -1 : indice)
+}
+
+export interface ItemRegistroImportado {
+  referencia: string
+  cantidad_cajas: number
+  peso_neto_kg: number
+  cajas_20kg: number
+}
+
+export interface GrupoRegistroImportado {
+  finca: string
+  fecha: string
+  semana: number
+  racimos_semana_7: number
+  racimos_semana_8: number
+  racimos_semana_9: number
+  racimos_semana_10: number
+  racimos_semana_11: number
+  racimos_semana_12: number
+  racimos_recusados: number
+  canastillas: number
+  fruta_no_vendida: number
+  promedio_manos: number | null
+  items: ItemRegistroImportado[]
+}
+
+export interface ResumenPorFincaImportada {
+  finca: string
+  dias: number
+  items: number
+}
+
+export interface ResultadoImportacionRegistro {
+  porFinca: ResumenPorFincaImportada[]
+  gruposNuevos: GrupoRegistroImportado[]
+  diasOmitidosPorExistente: number
+  fincasOmitidas: string[]
+  diasNoReconocidos: number
+  referenciasOmitidas: string[]
+  itemsSinEncabezado: number
+}
+
+/**
+ * Procesa el libro ya cargado. No escribe nada en Supabase todavía, solo
+ * arma el resultado para mostrarlo en la vista previa antes de confirmar.
+ *
+ * `fincaFechaExistentes` debe traer, en minúsculas tal cual vienen de
+ * `producciones` (`${finca}|${fecha}`), todas las combinaciones finca+fecha
+ * que YA tienen un registro guardado — nunca se tocan, así que ni se
+ * incluyen en el resultado ni se cuentan como error, solo como diagnóstico.
+ */
+export function procesarLibroRegistroHistorico(
+  workbook: ExcelJS.Workbook,
+  fincasValidas: string[],
+  referenciasValidas: Referencia[],
+  fincaFechaExistentes: Set<string>,
+): ResultadoImportacionRegistro {
+  const mapaFincas = new Map(fincasValidas.map((f) => [normalizar(f), f]))
+  const mapaReferencias = new Map<string, Referencia>()
+  for (const r of referenciasValidas) {
+    mapaReferencias.set(claveMarca(r.marca), r)
+    mapaReferencias.set(claveMarca(marcaBase(r.marca)), r)
+  }
+
+  const sheetRacimos = workbook.getWorksheet(HOJA_RACIMOS)
+  const sheetItems = workbook.getWorksheet(HOJA_ITEMS)
+  if (!sheetRacimos || !sheetItems) {
+    throw new Error(`No se encontraron las hojas "${HOJA_RACIMOS}" y "${HOJA_ITEMS}" en el archivo.`)
+  }
+
+  const grupos = new Map<string, GrupoRegistroImportado>()
+  const fincasOmitidas = new Set<string>()
+  const referenciasOmitidas = new Set<string>()
+  let diasOmitidosPorExistente = 0
+  let diasNoReconocidos = 0
+
+  // --- BD Racimos Diario: un header por fila ---
+  for (let fila = FILA_INICIO_DATOS; fila <= sheetRacimos.rowCount; fila++) {
+    const row = sheetRacimos.getRow(fila)
+    const anio = valorNumero(row.getCell(COL_R_ANIO).value)
+    const semana = valorNumero(row.getCell(COL_R_SEMANA).value)
+    if (anio === null || semana === null) continue // fin de los datos reales (o fila del bloque auxiliar)
+
+    const textoFinca = valorTexto(row.getCell(COL_R_FINCA).value).trim()
+    const finca = mapaFincas.get(normalizar(textoFinca))
+    if (!finca) {
+      if (textoFinca) fincasOmitidas.add(textoFinca)
+      continue
+    }
+
+    const diaTexto = valorTexto(row.getCell(COL_R_DIA).value)
+    const fecha = fechaDeFila(anio, semana, diaTexto)
+    if (!fecha) {
+      diasNoReconocidos++
+      continue
+    }
+
+    const clave = `${finca}|${fecha}`
+    if (fincaFechaExistentes.has(clave)) {
+      diasOmitidosPorExistente++
+      continue
+    }
+
+    grupos.set(clave, {
+      finca,
+      fecha,
+      semana: getIsoWeek(fecha),
+      racimos_semana_7: valorNumero(row.getCell(COLS_R_EDAD[7]).value) ?? 0,
+      racimos_semana_8: valorNumero(row.getCell(COLS_R_EDAD[8]).value) ?? 0,
+      racimos_semana_9: valorNumero(row.getCell(COLS_R_EDAD[9]).value) ?? 0,
+      racimos_semana_10: valorNumero(row.getCell(COLS_R_EDAD[10]).value) ?? 0,
+      racimos_semana_11: valorNumero(row.getCell(COLS_R_EDAD[11]).value) ?? 0,
+      racimos_semana_12: valorNumero(row.getCell(COLS_R_EDAD[12]).value) ?? 0,
+      racimos_recusados: valorNumero(row.getCell(COL_R_RECUSADOS).value) ?? 0,
+      canastillas: valorNumero(row.getCell(COL_R_CANASTILLAS).value) ?? 0,
+      fruta_no_vendida: valorNumero(row.getCell(COL_R_FRUTA_NO_VENDIDA).value) ?? 0,
+      promedio_manos: valorNumero(row.getCell(COL_R_MANOS).value),
+      items: [],
+    })
+  }
+
+  // --- BD Producción Diaria: las líneas de cajas de cada header ya aceptado ---
+  let itemsSinEncabezado = 0
+  for (let fila = FILA_INICIO_DATOS; fila <= sheetItems.rowCount; fila++) {
+    const row = sheetItems.getRow(fila)
+    const anio = valorNumero(row.getCell(COL_I_ANIO).value)
+    const semana = valorNumero(row.getCell(COL_I_SEMANA).value)
+    if (anio === null || semana === null) continue
+
+    const textoFinca = valorTexto(row.getCell(COL_I_FINCA).value).trim()
+    const finca = mapaFincas.get(normalizar(textoFinca))
+    if (!finca) continue // ya quedó contabilizada (o no) al leer el header de esa finca+fecha
+
+    const diaTexto = valorTexto(row.getCell(COL_I_DIA).value)
+    const fecha = fechaDeFila(anio, semana, diaTexto)
+    if (!fecha) continue
+
+    const grupo = grupos.get(`${finca}|${fecha}`)
+    if (!grupo) {
+      // O ya existía en la app (se dejó fuera a propósito), o no vino en "BD
+      // Racimos Diario" para empezar — en ningún caso hay dónde colgar esta
+      // línea de cajas.
+      itemsSinEncabezado++
+      continue
+    }
+
+    const cantidadCajas = valorNumero(row.getCell(COL_I_CAJAS_PROCESADAS).value)
+    if (cantidadCajas === null || cantidadCajas <= 0) continue
+
+    const textoReferencia = valorTexto(row.getCell(COL_I_REFERENCIA).value).trim()
+    const referencia = mapaReferencias.get(claveMarca(textoReferencia)) ?? mapaReferencias.get(claveMarca(marcaBase(textoReferencia))) ?? null
+    if (!referencia) {
+      if (textoReferencia) referenciasOmitidas.add(textoReferencia)
+      continue
+    }
+
+    const pesoNeto = valorNumero(row.getCell(COL_I_PESO_NETO).value) ?? referencia.peso_neto_kg
+    const cajas20kg = valorNumero(row.getCell(COL_I_CAJAS_20KG).value) ?? cantidadCajas * referencia.factor_conversion
+
+    grupo.items.push({
+      referencia: referencia.marca,
+      cantidad_cajas: cantidadCajas,
+      peso_neto_kg: pesoNeto,
+      cajas_20kg: cajas20kg,
+    })
+  }
+
+  const gruposNuevos = [...grupos.values()]
+  const porFincaMap = new Map<string, ResumenPorFincaImportada>()
+  for (const g of gruposNuevos) {
+    const r = porFincaMap.get(g.finca) ?? { finca: g.finca, dias: 0, items: 0 }
+    r.dias++
+    r.items += g.items.length
+    porFincaMap.set(g.finca, r)
+  }
+
+  return {
+    porFinca: [...porFincaMap.values()].sort((a, b) => a.finca.localeCompare(b.finca)),
+    gruposNuevos,
+    diasOmitidosPorExistente,
+    fincasOmitidas: [...fincasOmitidas],
+    diasNoReconocidos,
+    referenciasOmitidas: [...referenciasOmitidas],
+    itemsSinEncabezado,
+  }
+}
+
+export async function leerLibroExcelRegistro(file: File): Promise<ExcelJS.Workbook> {
+  const buffer = await file.arrayBuffer()
+  const workbook = new ExcelJS.Workbook()
+  await workbook.xlsx.load(buffer)
+  return workbook
+}
+
+/**
+ * Escribe en Supabase lo ya procesado. Nunca usa upsert: el punto de este
+ * módulo es precisamente no tocar nada que ya exista (eso ya se filtró en
+ * `procesarLibroRegistroHistorico` vía `fincaFechaExistentes`), así que cada
+ * grupo es un insert nuevo tanto en `producciones` como en
+ * `produccion_items`.
+ */
+export async function guardarImportacionRegistroHistorico(
+  supabase: SupabaseClient,
+  resultado: ResultadoImportacionRegistro,
+  userId: string,
+  onProgreso?: (mensaje: string) => void,
+): Promise<void> {
+  let hechos = 0
+  for (const grupo of resultado.gruposNuevos) {
+    const { data, error } = await supabase
+      .from('producciones')
+      .insert({
+        user_id: userId,
+        fecha: grupo.fecha,
+        semana: grupo.semana,
+        finca: grupo.finca,
+        racimos_semana_7: grupo.racimos_semana_7,
+        racimos_semana_8: grupo.racimos_semana_8,
+        racimos_semana_9: grupo.racimos_semana_9,
+        racimos_semana_10: grupo.racimos_semana_10,
+        racimos_semana_11: grupo.racimos_semana_11,
+        racimos_semana_12: grupo.racimos_semana_12,
+        racimos_recusados: grupo.racimos_recusados,
+        canastillas: grupo.canastillas,
+        fruta_no_vendida: grupo.fruta_no_vendida,
+        promedio_manos: grupo.promedio_manos,
+      })
+      .select('id')
+      .single()
+    if (error) throw new Error(`producciones (${grupo.finca} ${grupo.fecha}): ${error.message}`)
+
+    if (grupo.items.length > 0) {
+      const items = grupo.items.map((it) => ({ ...it, produccion_id: data.id }))
+      for (const lote of enLotes(items, 500)) {
+        const { error: errorItems } = await supabase.from('produccion_items').insert(lote)
+        if (errorItems) throw new Error(`produccion_items (${grupo.finca} ${grupo.fecha}): ${errorItems.message}`)
+      }
+    }
+
+    hechos++
+    if (hechos % 25 === 0 || hechos === resultado.gruposNuevos.length) {
+      onProgreso?.(`Guardados ${hechos.toLocaleString('es')} de ${resultado.gruposNuevos.length.toLocaleString('es')} día(s)...`)
+    }
+  }
+  onProgreso?.('Listo.')
+}
