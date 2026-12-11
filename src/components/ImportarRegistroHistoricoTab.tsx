@@ -62,6 +62,7 @@ interface FilaDuplicado {
   id: string
   created_at: string
   fecha: string
+  user_id: string
   area_recorrida: number | null
   hora_finalizacion: string | null
   notas: string | null
@@ -71,6 +72,16 @@ interface FilaDuplicado {
   grado_semana_10: number | null
   grado_semana_11: number | null
   grado_semana_12: number | null
+  racimos_semana_7: number
+  racimos_semana_8: number
+  racimos_semana_9: number
+  racimos_semana_10: number
+  racimos_semana_11: number
+  racimos_semana_12: number
+  racimos_recusados: number
+  canastillas: number
+  fruta_no_vendida: number
+  promedio_manos: number | null
 }
 
 // La importación histórica siempre deja estos campos en null (el Excel no
@@ -101,23 +112,30 @@ function diasEntreCreacionYFecha(fila: FilaDuplicado): number {
 
 const UMBRAL_DIAS_IMPORTACION = 20
 
+interface PendienteRevision {
+  finca: string
+  fecha: string
+  filas: FilaDuplicado[]
+}
+
 interface ResultadoLimpiezaDuplicados {
   borrados: number
-  pendientesRevision: { finca: string; fecha: string }[]
+  pendientesRevision: PendienteRevision[]
 }
 
 async function limpiarDuplicados(
   duplicados: { finca: string; fecha: string }[],
+  idUsuarioImportador: string | undefined,
   onProgreso: (mensaje: string) => void,
 ): Promise<ResultadoLimpiezaDuplicados> {
   let borrados = 0
-  const pendientesRevision: { finca: string; fecha: string }[] = []
+  const pendientesRevision: PendienteRevision[] = []
 
   for (const { finca, fecha } of duplicados) {
     const { data, error } = await supabase
       .from('producciones')
       .select(
-        'id, created_at, fecha, area_recorrida, hora_finalizacion, notas, grado_semana_7, grado_semana_8, grado_semana_9, grado_semana_10, grado_semana_11, grado_semana_12',
+        'id, created_at, fecha, user_id, area_recorrida, hora_finalizacion, notas, grado_semana_7, grado_semana_8, grado_semana_9, grado_semana_10, grado_semana_11, grado_semana_12, racimos_semana_7, racimos_semana_8, racimos_semana_9, racimos_semana_10, racimos_semana_11, racimos_semana_12, racimos_recusados, canastillas, fruta_no_vendida, promedio_manos',
       )
       .eq('finca', finca)
       .eq('fecha', fecha)
@@ -125,13 +143,27 @@ async function limpiarDuplicados(
     const filas = (data ?? []) as FilaDuplicado[]
     if (filas.length < 2) continue
 
-    const candidatosImportacion = filas.filter(
-      (fila) => esFilaDeImportacion(fila) && diasEntreCreacionYFecha(fila) > UMBRAL_DIAS_IMPORTACION,
-    )
-    const resto = filas.filter((fila) => !candidatosImportacion.includes(fila))
+    // 1er criterio (el más confiable): el registro insertado por la
+    // importación quedó con el user_id del administrador que corrió
+    // "Confirmar e importar", Y sin los campos que solo se llenan a mano —
+    // si eso identifica una sola fila, es la que hay que borrar.
+    let candidatosImportacion = idUsuarioImportador
+      ? filas.filter((fila) => fila.user_id === idUsuarioImportador && esFilaDeImportacion(fila))
+      : []
+    let resto = filas.filter((fila) => !candidatosImportacion.includes(fila))
+
+    if (candidatosImportacion.length !== 1 || resto.length !== filas.length - 1) {
+      // 2do criterio (respaldo, si el admin también capturó a mano con la
+      // misma cuenta): campos vacíos y creado muchos días después de la
+      // fecha real.
+      candidatosImportacion = filas.filter(
+        (fila) => esFilaDeImportacion(fila) && diasEntreCreacionYFecha(fila) > UMBRAL_DIAS_IMPORTACION,
+      )
+      resto = filas.filter((fila) => !candidatosImportacion.includes(fila))
+    }
 
     if (candidatosImportacion.length === 0 || resto.length !== 1) {
-      pendientesRevision.push({ finca, fecha })
+      pendientesRevision.push({ finca, fecha, filas })
       onProgreso(
         `${finca} — ${fecha}: no se pudo distinguir con certeza cuál registro es el de la importación, se dejó para revisión manual.`,
       )
@@ -170,13 +202,13 @@ export default function ImportarRegistroHistoricoTab({
   const [duplicados, setDuplicados] = useState<{ finca: string; fecha: string; cantidad: number }[]>([])
   const [limpiando, setLimpiando] = useState(false)
   const [progresoLimpieza, setProgresoLimpieza] = useState<string[]>([])
-  const [pendientesRevision, setPendientesRevision] = useState<{ finca: string; fecha: string }[]>([])
+  const [pendientesRevision, setPendientesRevision] = useState<PendienteRevision[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
 
   async function borrarDuplicados() {
     if (
       !confirm(
-        `¿Borrar los duplicados de ${duplicados.length} finca+fecha? Solo se borra la copia que metió la importación (identificada porque le faltan datos que solo se llenan a mano y se creó mucho después de la fecha real) — el registro capturado a mano en la app se deja intacto. Si no se puede distinguir con certeza cuál es cuál, se deja para revisar a mano. No se puede deshacer.`,
+        `¿Borrar los duplicados de ${duplicados.length} finca+fecha? Solo se borra la copia que metió la importación (identificada por su user_id y por faltarle datos que solo se llenan a mano) — el registro capturado a mano en la app se deja intacto. Si no se puede distinguir con certeza cuál es cuál, se deja para revisar a mano. No se puede deshacer.`,
       )
     )
       return
@@ -184,7 +216,7 @@ export default function ImportarRegistroHistoricoTab({
     setProgresoLimpieza([])
     setError(null)
     try {
-      const resultadoLimpieza = await limpiarDuplicados(duplicados, (mensaje) =>
+      const resultadoLimpieza = await limpiarDuplicados(duplicados, session?.user.id, (mensaje) =>
         setProgresoLimpieza((prev) => [...prev, mensaje]),
       )
       setPendientesRevision(resultadoLimpieza.pendientesRevision)
@@ -353,13 +385,28 @@ export default function ImportarRegistroHistoricoTab({
             No se pudo distinguir con certeza cuál copia es la de la importación — revísalos a mano en Historial, no
             se borraron automáticamente:
           </p>
-          <ul className="mt-2 space-y-0.5 text-xs text-amber-700">
+          <div className="mt-2 space-y-3">
             {pendientesRevision.map((d) => (
-              <li key={`${d.finca}|${d.fecha}`}>
-                {d.finca} — {d.fecha}
-              </li>
+              <div key={`${d.finca}|${d.fecha}`} className="text-xs text-amber-800">
+                <p className="font-medium">
+                  {d.finca} — {d.fecha}
+                </p>
+                <ul className="ml-3 space-y-0.5 font-mono text-[11px] text-amber-700">
+                  {d.filas.map((fila) => (
+                    <li key={fila.id}>
+                      id:{fila.id.slice(0, 8)} creado:{fila.created_at} user:{fila.user_id.slice(0, 8)} area:
+                      {String(fila.area_recorrida)} hora:{String(fila.hora_finalizacion)} notas:{String(fila.notas)}{' '}
+                      grados:[{fila.grado_semana_7},{fila.grado_semana_8},{fila.grado_semana_9},{fila.grado_semana_10}
+                      ,{fila.grado_semana_11},{fila.grado_semana_12}] racimos:[{fila.racimos_semana_7},
+                      {fila.racimos_semana_8},{fila.racimos_semana_9},{fila.racimos_semana_10},
+                      {fila.racimos_semana_11},{fila.racimos_semana_12}] recusados:{fila.racimos_recusados}{' '}
+                      canastillas:{fila.canastillas} fruta:{fila.fruta_no_vendida} manos:{String(fila.promedio_manos)}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ))}
-          </ul>
+          </div>
         </div>
       )}
 
