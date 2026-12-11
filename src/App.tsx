@@ -6,6 +6,7 @@ import Layout from './components/Layout'
 import InstallBanner from './components/InstallBanner'
 import UpdatePrompt from './components/UpdatePrompt'
 import LoginPage from './pages/LoginPage'
+import HomePage from './pages/HomePage'
 import EntryPage from './pages/EntryPage'
 import RecordsPage from './pages/RecordsPage'
 import DashboardPage from './pages/DashboardPage'
@@ -59,6 +60,23 @@ function RequireEscritura({ children }: { children: ReactElement }) {
   return children
 }
 
+// "/" es la landing gerencial (HomePage) para admin/admin_lectura; el
+// operador sigue entrando directo a Registrar, como siempre, solo que ahora
+// esa pantalla vive en su propia ruta ("/registrar") en vez de ser el índice.
+function Inicio() {
+  const { perfil, loading } = usePerfil()
+
+  if (loading) {
+    return <div className="flex min-h-svh items-center justify-center text-sm text-gray-500">Cargando...</div>
+  }
+
+  if (perfil?.rol === 'operador') {
+    return <Navigate to="/registrar" replace />
+  }
+
+  return <HomePage />
+}
+
 function AppRoutes() {
   const { session, loading } = useAuth()
 
@@ -75,8 +93,9 @@ function AppRoutes() {
           </RequireAuth>
         }
       >
+        <Route path="/" element={<Inicio />} />
         <Route
-          path="/"
+          path="/registrar"
           element={
             <RequireEscritura>
               <EntryPage />

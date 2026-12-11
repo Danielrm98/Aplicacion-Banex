@@ -7,8 +7,9 @@ import { BANEX_LOGO_URL } from '../lib/logo'
 import TextSizeControl from './TextSizeControl'
 import DetallePendientes from './DetallePendientes'
 
-const navItems = [
-  { to: '/', label: 'Registrar', icon: '📝', end: true },
+export const navItems = [
+  { to: '/', label: 'Inicio', icon: '🏠', end: true },
+  { to: '/registrar', label: 'Registrar', icon: '📝' },
   { to: '/registro-lluvia', label: 'Registro de lluvia', icon: '🌧️' },
   { to: '/plan', label: 'Plan', icon: '🎯' },
   { to: '/plan-general', label: 'Plan general', icon: '📊' },
@@ -30,18 +31,26 @@ const navItems = [
   { to: '/catalogo', label: 'Catálogo', icon: '⚙️' },
 ]
 
-const SOLO_ADMIN = ['/catalogo', '/plan-general', '/recobro', '/escalera-produccion']
+// "Inicio" (la landing gerencial) es exclusiva de admin/admin_lectura: el
+// operador sigue entrando directo a Registrar, como siempre, y no necesita
+// esta pantalla.
+export const SOLO_ADMIN = ['/', '/catalogo', '/plan-general', '/recobro', '/escalera-produccion']
 // El admin_lectura ve todo lo que ve un admin, salvo los menús que solo
 // sirven para capturar datos (no muestran información si no se puede
 // guardar nada).
-const SOLO_ESCRITURA = ['/', '/registro-embolse', '/registro-repique', '/control-barcadilla']
+export const SOLO_ESCRITURA = ['/registrar', '/registro-embolse', '/registro-repique', '/control-barcadilla']
 const CLAVE_EXPANDIDO = 'approban_menu_expandido'
+
+export function itemsVisibles(rol: string | undefined) {
+  let items = navItems
+  if (rol === 'operador') items = items.filter((item) => !SOLO_ADMIN.includes(item.to))
+  if (rol === 'admin_lectura') items = items.filter((item) => !SOLO_ESCRITURA.includes(item.to))
+  return items
+}
 
 export default function Layout() {
   const { perfil } = usePerfil()
-  let items = navItems
-  if (perfil?.rol === 'operador') items = items.filter((item) => !SOLO_ADMIN.includes(item.to))
-  if (perfil?.rol === 'admin_lectura') items = items.filter((item) => !SOLO_ESCRITURA.includes(item.to))
+  const items = itemsVisibles(perfil?.rol)
   const { pendientes, sincronizando, sincronizarAhora } = useColaSincronizacion()
 
   // En escritorio se recuerda si el menú queda expandido (con etiquetas) o
