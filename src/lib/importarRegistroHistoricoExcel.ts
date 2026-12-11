@@ -381,7 +381,12 @@ export function calcularCajasExcelPorFincaSemana(
     const cantidadCajas = Math.round(cantidadCajasExcel)
     if (cantidadCajas <= 0) continue
 
-    const clave = `${finca}|${getIsoWeek(fecha)}`
+    // Mismo alias de finca unificada que usa `calcularItemsExcelPorFincaFechaMarca`
+    // (ver comentario ahí): si no se aplica, una finca con nombre viejo en el
+    // Excel y nombre nuevo ya en la app se ve como "falta" en vez de comparar
+    // contra su propio total.
+    const fincaClave = FINCAS_UNIFICADAS[finca]?.destino ?? finca
+    const clave = `${fincaClave}|${getIsoWeek(fecha)}`
     totales.set(clave, (totales.get(clave) ?? 0) + cantidadCajas)
   }
 
@@ -512,8 +517,14 @@ export function calcularItemsExcelPorFincaFechaMarca(
 
     const cajas20kg = valorNumero(row.getCell(COL_I_CAJAS_20KG).value) ?? cantidadCajas * referencia.factor_conversion
 
-    const clave = `${finca}|${fecha}|${referencia.marca}`
-    const existente = totales.get(clave) ?? { finca, fecha, marca: referencia.marca, cantidadCajas: 0, cajas20kg: 0 }
+    // Si el Excel todavía usa el nombre viejo de la finca (de antes de la
+    // unificación a mitad de año), se agrupa bajo el nombre nuevo: en la app
+    // (`producciones.finca`) esos días ya quedaron guardados con el nombre
+    // unificado, así que comparar con el nombre viejo literal siempre daría
+    // "Cajas app: 0" aunque el dato sí esté, solo que bajo otro nombre.
+    const fincaClave = FINCAS_UNIFICADAS[finca]?.destino ?? finca
+    const clave = `${fincaClave}|${fecha}|${referencia.marca}`
+    const existente = totales.get(clave) ?? { finca: fincaClave, fecha, marca: referencia.marca, cantidadCajas: 0, cajas20kg: 0 }
     existente.cantidadCajas += cantidadCajas
     existente.cajas20kg += cajas20kg
     totales.set(clave, existente)
