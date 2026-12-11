@@ -1387,6 +1387,7 @@ function PresupuestoTab() {
                       <th className="px-2 py-2 font-medium">Semana</th>
                       <th className="px-2 py-2 text-right font-medium">Racimos ppto</th>
                       <th className="px-2 py-2 text-right font-medium">Cajas ppto</th>
+                      <th className="px-2 py-2 text-right font-medium">Cajas/ha ppto</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1396,6 +1397,7 @@ function PresupuestoTab() {
                         <td className="px-2 py-1.5 text-gray-900">{f.semana}</td>
                         <td className="px-2 py-1.5 text-right text-gray-700">{f.racimos !== null ? FORMATO_PRESUPUESTO.format(f.racimos) : '—'}</td>
                         <td className="px-2 py-1.5 text-right text-gray-700">{f.cajas !== null ? FORMATO_PRESUPUESTO.format(f.cajas) : '—'}</td>
+                        <td className="px-2 py-1.5 text-right text-gray-700">{f.cajasHa !== null ? FORMATO_PRESUPUESTO.format(f.cajasHa) : '—'}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1452,6 +1454,7 @@ function PresupuestoTab() {
                   <th className="py-2 pr-3 font-medium">Semana</th>
                   <th className="py-2 pr-3 text-right font-medium">Racimos ppto</th>
                   <th className="py-2 pr-3 text-right font-medium">Cajas ppto</th>
+                  <th className="py-2 pr-3 text-right font-medium">Cajas/ha ppto</th>
                 </tr>
               </thead>
               <tbody>
@@ -1464,6 +1467,9 @@ function PresupuestoTab() {
                     </td>
                     <td className="py-1.5 pr-3 text-right text-gray-700">
                       {f.cajas_20kg_presupuestadas !== null ? FORMATO_PRESUPUESTO.format(f.cajas_20kg_presupuestadas) : '—'}
+                    </td>
+                    <td className="py-1.5 pr-3 text-right text-gray-700">
+                      {f.cajas_ha_presupuestadas !== null ? FORMATO_PRESUPUESTO.format(f.cajas_ha_presupuestadas) : '—'}
                     </td>
                   </tr>
                 ))}

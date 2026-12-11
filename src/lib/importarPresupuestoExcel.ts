@@ -23,6 +23,7 @@ const COL_RACIMOS = 7 // G: "Racimos totales por semana"
 const COL_ANIO_COSECHA = 9 // I: "Año" (de "Fecha de cosecha")
 const COL_SEMANA_COSECHA = 10 // J: "Semana" (de "Fecha de cosecha")
 const COL_CAJAS = 28 // AB: "Total cajas de 18,6 Kg de 1era clase"
+const COL_CAJAS_HA = 30 // AD: "Productividad fruta de 1era clase" (= AB ÷ hectáreas en producción)
 
 const RANGO_RACIMOS = { desde: { anio: 2025, semana: 42 }, hasta: { anio: 2026, semana: 41 } }
 const RANGO_CAJAS = { desde: { anio: 2026, semana: 1 }, hasta: { anio: 2026, semana: 52 } }
@@ -48,12 +49,14 @@ export interface FilaPresupuesto {
   semana: number
   racimos: number | null
   cajas: number | null
+  cajasHa: number | null
 }
 
 export interface ResultadoImportacionPresupuesto {
   filas: FilaPresupuesto[]
   totalRacimos: number
   totalCajas: number
+  totalCajasHa: number
   semanasRacimos: number
   semanasCajas: number
 }
@@ -74,12 +77,14 @@ export function procesarLibroPresupuesto(workbook: ExcelJS.Workbook): ResultadoI
 
     const racimosCelda = valorCelda(row.getCell(COL_RACIMOS))
     const cajasCelda = valorCelda(row.getCell(COL_CAJAS))
+    const cajasHaCelda = valorCelda(row.getCell(COL_CAJAS_HA))
 
     const racimos = racimosCelda !== null && enRango(anio, semana, RANGO_RACIMOS) ? racimosCelda : null
     const cajas = cajasCelda !== null && enRango(anio, semana, RANGO_CAJAS) ? cajasCelda : null
+    const cajasHa = cajasHaCelda !== null && enRango(anio, semana, RANGO_CAJAS) ? cajasHaCelda : null
 
-    if (racimos !== null || cajas !== null) {
-      filas.push({ anio, semana, racimos, cajas })
+    if (racimos !== null || cajas !== null || cajasHa !== null) {
+      filas.push({ anio, semana, racimos, cajas, cajasHa })
     }
   }
 
@@ -87,6 +92,7 @@ export function procesarLibroPresupuesto(workbook: ExcelJS.Workbook): ResultadoI
     filas,
     totalRacimos: filas.reduce((suma, f) => suma + (f.racimos ?? 0), 0),
     totalCajas: filas.reduce((suma, f) => suma + (f.cajas ?? 0), 0),
+    totalCajasHa: filas.reduce((suma, f) => suma + (f.cajasHa ?? 0), 0),
     semanasRacimos: filas.filter((f) => f.racimos !== null).length,
     semanasCajas: filas.filter((f) => f.cajas !== null).length,
   }
@@ -121,7 +127,13 @@ export async function guardarImportacionPresupuesto(
   }
   if (filasConCajas.length > 0) {
     const { error } = await supabase.from('presupuestos_semana').upsert(
-      filasConCajas.map((f) => ({ anio: f.anio, semana: f.semana, cajas_20kg_presupuestadas: f.cajas, updated_by: userId })),
+      filasConCajas.map((f) => ({
+        anio: f.anio,
+        semana: f.semana,
+        cajas_20kg_presupuestadas: f.cajas,
+        cajas_ha_presupuestadas: f.cajasHa,
+        updated_by: userId,
+      })),
       { onConflict: 'anio,semana' },
     )
     if (error) throw new Error(error.message)

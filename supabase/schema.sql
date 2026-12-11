@@ -1783,6 +1783,7 @@ create table public.presupuestos_semana (
   semana integer not null check (semana between 1 and 53),
   racimos_presupuestados numeric,
   cajas_20kg_presupuestadas numeric,
+  cajas_ha_presupuestadas numeric,
   updated_at timestamptz not null default now(),
   updated_by uuid references auth.users (id),
   primary key (anio, semana)

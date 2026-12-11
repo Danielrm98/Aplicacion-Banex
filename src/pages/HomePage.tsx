@@ -159,6 +159,20 @@ export default function HomePage() {
   const cumplimientoCajas20kg =
     resumen && cajasPresupuestadas > 0 ? (resumen.cajas20kgAcumuladoAnio / cajasPresupuestadas) * 100 : null
 
+  // "A cierre de año": lo real acumulado hasta hoy contra el presupuesto de
+  // las 52 semanas completas (no solo hasta la semana actual) — por eso da
+  // un % distinto (más bajo, normalmente) al de "Cumplimiento cajas 20kg".
+  const presupuestoAnioCompleto = presupuesto.filter((f) => f.anio === anio)
+  const cajasPresupuestadasAnioCompleto = presupuestoAnioCompleto.reduce((suma, f) => suma + (f.cajas_20kg_presupuestadas ?? 0), 0)
+  const cajasHaPresupuestadasAnioCompleto = presupuestoAnioCompleto.reduce((suma, f) => suma + (f.cajas_ha_presupuestadas ?? 0), 0)
+  const hectareasReales = fincas.reduce((suma, f) => suma + (f.hectareas ?? 0), 0)
+
+  const cumplimientoCierreAnioCajas =
+    resumen && cajasPresupuestadasAnioCompleto > 0 ? (resumen.cajas20kgAcumuladoAnio / cajasPresupuestadasAnioCompleto) * 100 : null
+  const cajasHaReal = resumen && hectareasReales > 0 ? resumen.cajas20kgAcumuladoAnio / hectareasReales : null
+  const cumplimientoCierreAnioCajasHa =
+    cajasHaReal !== null && cajasHaPresupuestadasAnioCompleto > 0 ? (cajasHaReal / cajasHaPresupuestadasAnioCompleto) * 100 : null
+
   return (
     <div>
       <div className="overflow-hidden rounded-2xl bg-gradient-to-br from-banex-700 via-banex-700 to-banex-900 p-6 text-white shadow-md sm:p-8">
@@ -200,8 +214,28 @@ export default function HomePage() {
             nota="Falta importar el presupuesto de cajas (Catálogo → Presupuesto)."
             badge={cumplimientoCajas20kg !== null ? { texto: cumplimientoCajas20kg >= 100 ? 'En meta' : 'Atención', tono: cumplimientoCajas20kg >= 100 ? 'bien' : 'atencion' } : undefined}
           />
-          <TarjetaKpi titulo="Cumplimiento a cierre de año (cajas)" valor={null} nota="Falta cargar la proyección de cajas a cierre de año." />
-          <TarjetaKpi titulo="Cumplimiento a cierre de año (cajas/ha)" valor={null} nota="Falta cargar el presupuesto de cajas/ha a cierre de año." />
+          <TarjetaKpi
+            titulo="Cumplimiento a cierre de año (cajas)"
+            valor={cumplimientoCierreAnioCajas !== null ? `${FORMATO_PORCENTAJE.format(cumplimientoCierreAnioCajas)}%` : null}
+            detalle={cumplimientoCierreAnioCajas !== null ? 'Acumulado vs. presupuesto anual completo' : undefined}
+            nota="Falta importar el presupuesto de cajas (Catálogo → Presupuesto)."
+            badge={
+              cumplimientoCierreAnioCajas !== null
+                ? { texto: cumplimientoCierreAnioCajas >= 100 ? 'En meta' : 'Atención', tono: cumplimientoCierreAnioCajas >= 100 ? 'bien' : 'atencion' }
+                : undefined
+            }
+          />
+          <TarjetaKpi
+            titulo="Cumplimiento a cierre de año (cajas/ha)"
+            valor={cumplimientoCierreAnioCajasHa !== null ? `${FORMATO_PORCENTAJE.format(cumplimientoCierreAnioCajasHa)}%` : null}
+            detalle={cumplimientoCierreAnioCajasHa !== null ? 'Acumulado vs. presupuesto anual completo' : undefined}
+            nota="Falta importar el presupuesto de cajas/ha (Catálogo → Presupuesto)."
+            badge={
+              cumplimientoCierreAnioCajasHa !== null
+                ? { texto: cumplimientoCierreAnioCajasHa >= 100 ? 'En meta' : 'Atención', tono: cumplimientoCierreAnioCajasHa >= 100 ? 'bien' : 'atencion' }
+                : undefined
+            }
+          />
           <TarjetaKpi
             titulo="Cumplimiento embolse"
             valor={cumplimientoEmbolse !== null ? `${FORMATO_PORCENTAJE.format(cumplimientoEmbolse)}%` : null}

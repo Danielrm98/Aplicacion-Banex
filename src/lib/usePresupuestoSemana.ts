@@ -7,6 +7,7 @@ export interface PresupuestoSemana {
   semana: number
   racimos_presupuestados: number | null
   cajas_20kg_presupuestadas: number | null
+  cajas_ha_presupuestadas: number | null
 }
 
 const CLAVE_CACHE = 'approban_cache_presupuesto_semana'
@@ -22,7 +23,7 @@ export function usePresupuestoSemana() {
     try {
       const { data, error } = await supabase
         .from('presupuestos_semana')
-        .select('anio, semana, racimos_presupuestados, cajas_20kg_presupuestadas')
+        .select('anio, semana, racimos_presupuestados, cajas_20kg_presupuestadas, cajas_ha_presupuestadas')
       if (error) throw new Error(error.message)
       setFilas(data ?? [])
       try {
