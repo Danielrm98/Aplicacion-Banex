@@ -60,18 +60,14 @@ function RequireEscritura({ children }: { children: ReactElement }) {
   return children
 }
 
-// "/" es la landing gerencial (HomePage) para admin/admin_lectura; el
-// operador sigue entrando directo a Registrar, como siempre, solo que ahora
-// esa pantalla vive en su propia ruta ("/registrar") en vez de ser el índice.
+// "/" es la landing para todos los roles: ya no hay menú lateral en ningún
+// lado, así que los accesos rápidos de HomePage (ya filtrados por rol) son
+// la única forma de llegar a las demás pantallas, incluido el operador.
 function Inicio() {
-  const { perfil, loading } = usePerfil()
+  const { loading } = usePerfil()
 
   if (loading) {
     return <div className="flex min-h-svh items-center justify-center text-sm text-gray-500">Cargando...</div>
-  }
-
-  if (perfil?.rol === 'operador') {
-    return <Navigate to="/registrar" replace />
   }
 
   return <HomePage />
