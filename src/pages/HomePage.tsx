@@ -153,11 +153,6 @@ export default function HomePage() {
   const anio = getIsoYear(fechaLocalHoy())
   const semana = getIsoWeek(fechaLocalHoy())
   const nombre = perfil?.nombre ?? perfil?.usuario ?? ''
-  // El "Resumen general" compara lo real contra el presupuesto de TODO el
-  // grupo BANEX, así que solo tiene sentido para quien ve todas las fincas
-  // (admin / admin_lectura) — a un operador de una sola finca le mostraría
-  // un % sin sentido (su producción contra el presupuesto de las 16 fincas).
-  const veResumenGeneral = perfil?.rol === 'admin' || perfil?.rol === 'admin_lectura'
 
   // Filtro "comparar semana X a semana Y" del Resumen general — por defecto
   // es el año a la fecha (semana 1 a la actual), pero el usuario puede
@@ -216,7 +211,6 @@ export default function HomePage() {
           )}
         </div>
 
-        {veResumenGeneral && (
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold w-fit">
           <span className="text-banex-100">Comparar semanas</span>
           <select
@@ -263,10 +257,8 @@ export default function HomePage() {
             </button>
           )}
         </div>
-        )}
       </div>
 
-      {veResumenGeneral && (
       <div className="mt-8">
         <h2 className="text-lg font-bold text-banex-900">Resumen general</h2>
         <p className="text-sm text-gray-500">
@@ -346,7 +338,6 @@ export default function HomePage() {
           />
         </div>
       </div>
-      )}
 
       <div className="mt-8">
         {grupoAbierto ? (
