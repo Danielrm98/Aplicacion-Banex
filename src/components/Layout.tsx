@@ -48,13 +48,33 @@ export function itemsVisibles(rol: string | undefined) {
   return items
 }
 
+// Compartido con HomePage (el "← Accesos rápidos" de una carpeta abierta usa
+// el mismo criterio de "atrás" que el botón "Regresar" del Layout).
+export function useRegresar() {
+  const location = useLocation()
+  const navigate = useNavigate()
+
+  // `location.key` es 'default' solo en la primera entrada de la pestaña
+  // (recarga o link directo): ahí no hay una pantalla anterior de la app a
+  // la cual volver, así que se manda a Inicio en vez de navigate(-1) (que
+  // sacaría de la aplicación hacia donde sea que estuviera el navegador
+  // antes de abrirla).
+  return () => {
+    if (location.key !== 'default') {
+      navigate(-1)
+    } else {
+      navigate('/')
+    }
+  }
+}
+
 export default function Layout() {
   const { perfil } = usePerfil()
   const esAdmin = perfil?.rol === 'admin' || perfil?.rol === 'admin_lectura'
   const items = itemsVisibles(perfil?.rol)
   const { pendientes, sincronizando, sincronizarAhora } = useColaSincronizacion()
   const location = useLocation()
-  const navigate = useNavigate()
+  const regresar = useRegresar()
   const esInicio = location.pathname === '/'
 
   // El operador sigue con el menú lateral de siempre (entra directo a
@@ -87,19 +107,6 @@ export default function Layout() {
   function alternarMenu() {
     setExpandido((v) => !v)
     setAbiertoMovil((v) => !v)
-  }
-
-  // `location.key` es 'default' solo en la primera entrada de la pestaña
-  // (recarga o link directo): ahí no hay una pantalla anterior de la app a
-  // la cual volver, así que se manda a Inicio en vez de navigate(-1) (que
-  // sacaría de la aplicación hacia donde sea que estuviera el navegador
-  // antes de abrirla).
-  function regresar() {
-    if (location.key !== 'default') {
-      navigate(-1)
-    } else {
-      navigate('/')
-    }
   }
 
   return (

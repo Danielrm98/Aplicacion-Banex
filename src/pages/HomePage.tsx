@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { usePerfil } from '../lib/usePerfil'
 import { useFincas } from '../lib/useFincas'
 import { useColaSincronizacion } from '../lib/useColaSincronizacion'
-import { itemsVisibles } from '../components/Layout'
+import { itemsVisibles, useRegresar } from '../components/Layout'
 import { getIsoWeek, getIsoYear } from '../lib/isoWeek'
 import { fechaLocalHoy } from '../lib/fechaLocal'
 import { BANEX_LOGO_URL } from '../lib/logo'
@@ -140,7 +140,15 @@ export default function HomePage() {
   const { pendientes } = useColaSincronizacion()
   const { resumen } = useResumenGeneral()
   const { filas: presupuesto } = usePresupuestoSemana()
-  const [grupoAbiertoId, setGrupoAbiertoId] = useState<string | null>(null)
+  const navigate = useNavigate()
+  const regresar = useRegresar()
+  // La carpeta abierta de "Accesos rápidos" vive en la URL (?carpeta=...) en
+  // vez de en un useState: así queda en el historial del navegador, y el
+  // botón "Regresar" de una pantalla interna (p. ej. Registrar) puede volver
+  // a la carpeta desde la que se entró en vez de saltar directo al listado
+  // de carpetas.
+  const [searchParams] = useSearchParams()
+  const grupoAbiertoId = searchParams.get('carpeta')
 
   const accesos = itemsVisibles(perfil?.rol).filter((item) => item.to !== '/')
   const grupos = GRUPOS.map((grupo) => ({
@@ -344,7 +352,7 @@ export default function HomePage() {
           <>
             <button
               type="button"
-              onClick={() => setGrupoAbiertoId(null)}
+              onClick={regresar}
               className="flex items-center gap-1 text-sm font-medium text-banex-700 hover:text-banex-900"
             >
               ← Accesos rápidos
@@ -380,7 +388,7 @@ export default function HomePage() {
                 <button
                   key={grupo.id}
                   type="button"
-                  onClick={() => setGrupoAbiertoId(grupo.id)}
+                  onClick={() => navigate(`/?carpeta=${grupo.id}`)}
                   className="group flex items-center gap-3 rounded-xl border border-gray-100 bg-white p-4 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-banex-300 hover:shadow-md"
                 >
                   <span className="shrink-0 text-2xl">{grupo.icono}</span>
