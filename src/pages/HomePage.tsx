@@ -172,21 +172,13 @@ export default function HomePage() {
   const [semanaHasta, setSemanaHasta] = useState(semana)
   const esRangoPorDefecto = semanaDesde === 1 && semanaHasta === semana
 
-  // Modo del filtro de semana: "rango" usa semanaDesde/semanaHasta de
-  // arriba (como siempre); "unica" acota las tarjetas a una sola semana
-  // puntual. Los dos filtros quedan disponibles, uno a la vez.
-  const [modoSemana, setModoSemana] = useState<'rango' | 'unica'>('rango')
-  const [semanaUnica, setSemanaUnica] = useState(semana)
-  const semanaDesdeEfectivo = modoSemana === 'unica' ? semanaUnica : semanaDesde
-  const semanaHastaEfectivo = modoSemana === 'unica' ? semanaUnica : semanaHasta
-
   // Filtro de finca del Resumen general: null = todas las fincas juntas (el
   // consolidado de siempre). Con una finca elegida, todas las tarjetas se
   // acotan a esa finca sola.
   const [fincaFiltro, setFincaFiltro] = useState<string | null>(null)
   const fincasOrdenadas = [...fincas].sort((a, b) => posicionFinca(a.nombre) - posicionFinca(b.nombre))
 
-  const rango = resumen ? sumarRangoSemanas(resumen.porSemana, anio, semanaDesdeEfectivo, semanaHastaEfectivo, fincaFiltro) : null
+  const rango = resumen ? sumarRangoSemanas(resumen.porSemana, anio, semanaDesde, semanaHasta, fincaFiltro) : null
 
   const claveFincaPresupuesto = fincaFiltro ?? 'TOTAL'
   const presupuestoFinca = presupuesto.filter((f) => f.finca === claveFincaPresupuesto)
@@ -197,9 +189,7 @@ export default function HomePage() {
   const fincaSinPresupuestoPropio = fincaFiltro !== null && presupuestoFinca.length === 0
   const notaSinPresupuestoFinca = `El presupuesto no está desglosado para ${fincaFiltro} (se unificó en otra finca o no viene en el Excel importado).`
 
-  const presupuestoRango = presupuestoFinca.filter(
-    (f) => f.anio === anio && f.semana >= semanaDesdeEfectivo && f.semana <= semanaHastaEfectivo,
-  )
+  const presupuestoRango = presupuestoFinca.filter((f) => f.anio === anio && f.semana >= semanaDesde && f.semana <= semanaHasta)
   const racimosPresupuestados = presupuestoRango.reduce((suma, f) => suma + (f.racimos_presupuestados ?? 0), 0)
   const cajasPresupuestadas = presupuestoRango.reduce((suma, f) => suma + (f.cajas_20kg_presupuestadas ?? 0), 0)
   const cumplimientoEmbolse = rango && racimosPresupuestados > 0 ? (rango.racimosTotal / racimosPresupuestados) * 100 : null
@@ -280,93 +270,49 @@ export default function HomePage() {
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold w-fit">
-          <div className="flex items-center gap-0.5 rounded-full bg-white/10 p-0.5">
+          <span className="text-banex-100">Comparar semanas</span>
+          <select
+            value={semanaDesde}
+            onChange={(e) => {
+              const v = Number(e.target.value)
+              setSemanaDesde(v)
+              if (v > semanaHasta) setSemanaHasta(v)
+            }}
+            className="rounded-md border border-white/30 bg-white/10 px-1.5 py-0.5 text-white focus:outline-none [&>option]:text-gray-900"
+          >
+            {SEMANAS_DISPONIBLES.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+          <span className="text-banex-100">a</span>
+          <select
+            value={semanaHasta}
+            onChange={(e) => {
+              const v = Number(e.target.value)
+              setSemanaHasta(v)
+              if (v < semanaDesde) setSemanaDesde(v)
+            }}
+            className="rounded-md border border-white/30 bg-white/10 px-1.5 py-0.5 text-white focus:outline-none [&>option]:text-gray-900"
+          >
+            {SEMANAS_DISPONIBLES.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+          {!esRangoPorDefecto && (
             <button
               type="button"
-              onClick={() => setModoSemana('rango')}
-              className={`rounded-full px-2 py-0.5 ${modoSemana === 'rango' ? 'bg-white/25 text-white' : 'text-banex-100 hover:text-white'}`}
+              onClick={() => {
+                setSemanaDesde(1)
+                setSemanaHasta(semana)
+              }}
+              className="text-banex-100 underline decoration-dotted underline-offset-2 hover:text-white"
             >
-              Rango
+              Restablecer
             </button>
-            <button
-              type="button"
-              onClick={() => setModoSemana('unica')}
-              className={`rounded-full px-2 py-0.5 ${modoSemana === 'unica' ? 'bg-white/25 text-white' : 'text-banex-100 hover:text-white'}`}
-            >
-              Una semana
-            </button>
-          </div>
-          {modoSemana === 'rango' ? (
-            <>
-              <span className="text-banex-100">Comparar semanas</span>
-              <select
-                value={semanaDesde}
-                onChange={(e) => {
-                  const v = Number(e.target.value)
-                  setSemanaDesde(v)
-                  if (v > semanaHasta) setSemanaHasta(v)
-                }}
-                className="rounded-md border border-white/30 bg-white/10 px-1.5 py-0.5 text-white focus:outline-none [&>option]:text-gray-900"
-              >
-                {SEMANAS_DISPONIBLES.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-              <span className="text-banex-100">a</span>
-              <select
-                value={semanaHasta}
-                onChange={(e) => {
-                  const v = Number(e.target.value)
-                  setSemanaHasta(v)
-                  if (v < semanaDesde) setSemanaDesde(v)
-                }}
-                className="rounded-md border border-white/30 bg-white/10 px-1.5 py-0.5 text-white focus:outline-none [&>option]:text-gray-900"
-              >
-                {SEMANAS_DISPONIBLES.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-              {!esRangoPorDefecto && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSemanaDesde(1)
-                    setSemanaHasta(semana)
-                  }}
-                  className="text-banex-100 underline decoration-dotted underline-offset-2 hover:text-white"
-                >
-                  Restablecer
-                </button>
-              )}
-            </>
-          ) : (
-            <>
-              <span className="text-banex-100">Semana</span>
-              <select
-                value={semanaUnica}
-                onChange={(e) => setSemanaUnica(Number(e.target.value))}
-                className="rounded-md border border-white/30 bg-white/10 px-1.5 py-0.5 text-white focus:outline-none [&>option]:text-gray-900"
-              >
-                {SEMANAS_DISPONIBLES.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-              {semanaUnica !== semana && (
-                <button
-                  type="button"
-                  onClick={() => setSemanaUnica(semana)}
-                  className="text-banex-100 underline decoration-dotted underline-offset-2 hover:text-white"
-                >
-                  Restablecer
-                </button>
-              )}
-            </>
           )}
         </div>
       </div>
@@ -374,8 +320,8 @@ export default function HomePage() {
       <div className="mt-8">
         <h2 className="text-lg font-bold text-banex-900">Resumen general</h2>
         <p className="text-sm text-gray-500">
-          Indicadores de {modoSemana === 'unica' ? `la semana ${semanaUnica}` : `semanas ${semanaDesde} a ${semanaHasta}`} ·{' '}
-          {fincaFiltro ?? 'todas las fincas'}. Los que aún no tienen fuente de datos se irán conectando más adelante.
+          Indicadores de semanas {semanaDesde} a {semanaHasta} · {fincaFiltro ?? 'todas las fincas'}. Los que aún no tienen fuente de datos se
+          irán conectando más adelante.
         </p>
 
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -434,7 +380,7 @@ export default function HomePage() {
           <TarjetaKpi
             titulo="Racimos cosechados"
             valor={rango ? FORMATO_ENTERO.format(rango.racimosTotal) : null}
-            detalle={rango ? `Acumulado, ${modoSemana === 'unica' ? `semana ${semanaUnica}` : `semanas ${semanaDesdeEfectivo}-${semanaHastaEfectivo}`}` : undefined}
+            detalle={rango ? `Acumulado, semanas ${semanaDesde}-${semanaHasta}` : undefined}
           >
             {rango && <DistribucionEdadRacimos porEdad={rango.racimosPorEdad} total={rango.racimosTotal} />}
           </TarjetaKpi>
