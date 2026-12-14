@@ -15,6 +15,7 @@ export interface RacimosPorEdad {
 export interface ResumenSemana {
   anio: number
   semana: number
+  finca: string
   racimosPorEdad: RacimosPorEdad
   cajas20kg: number
 }
@@ -36,12 +37,20 @@ export interface RangoResumen {
 const CERO_POR_EDAD: RacimosPorEdad = { 7: 0, 8: 0, 9: 0, 10: 0, 11: 0, 12: 0 }
 
 /** Suma todas las semanas de `porSemana` cuyo año sea `anio` y cuya semana
- * esté entre `desde` y `hasta` (ambas inclusive). */
-export function sumarRangoSemanas(porSemana: ResumenSemana[] | undefined, anio: number, desde: number, hasta: number): RangoResumen {
+ * esté entre `desde` y `hasta` (ambas inclusive). Si se pasa `finca`, solo
+ * suma esa finca; si no, suma todas (el total del grupo, como antes). */
+export function sumarRangoSemanas(
+  porSemana: ResumenSemana[] | undefined,
+  anio: number,
+  desde: number,
+  hasta: number,
+  finca?: string | null,
+): RangoResumen {
   const porEdad: RacimosPorEdad = { ...CERO_POR_EDAD }
   let cajas20kg = 0
   for (const s of porSemana ?? []) {
     if (s.anio !== anio || s.semana < desde || s.semana > hasta) continue
+    if (finca && s.finca !== finca) continue
     porEdad[7] += s.racimosPorEdad[7]
     porEdad[8] += s.racimosPorEdad[8]
     porEdad[9] += s.racimosPorEdad[9]
@@ -54,10 +63,10 @@ export function sumarRangoSemanas(porSemana: ResumenSemana[] | undefined, anio: 
   return { racimosTotal, racimosPorEdad: porEdad, cajas20kg }
 }
 
-// _v2 porque la forma cambió (antes era un acumulado fijo, ahora es por
-// semana) — así un caché viejo en el navegador de alguien no rompe el
-// render al leerse con la forma nueva.
-const CLAVE_CACHE = 'approban_cache_resumen_general_v2'
+// _v3 porque ahora cada entrada de `porSemana` es por finca+año+semana (antes
+// era solo año+semana, sumando todas las fincas) — un caché viejo sumaría
+// cada finca como si fuera una semana aparte si no se bumpea la clave.
+const CLAVE_CACHE = 'approban_cache_resumen_general_v3'
 const TAMANO_PAGINA = 1000
 
 function cacheValida(valor: ResumenGeneral | null): valor is ResumenGeneral {
@@ -65,10 +74,10 @@ function cacheValida(valor: ResumenGeneral | null): valor is ResumenGeneral {
 }
 
 /** Suma racimos cosechados por edad (7-12 semanas) y cajas de 20kg de
- * TODAS las producciones (todas las fincas, todo el histórico), agrupado
- * por año+semana, paginado con `.order('id')` como desempate estable —
- * igual que el resto de consultas sobre `producciones` que ya superan las
- * 1000 filas por página de PostgREST. */
+ * TODAS las producciones (todo el histórico), agrupado por finca+año+
+ * semana, paginado con `.order('id')` como desempate estable — igual que
+ * el resto de consultas sobre `producciones` que ya superan las 1000 filas
+ * por página de PostgREST. */
 async function calcular(): Promise<ResumenGeneral> {
   const porSemana = new Map<string, ResumenSemana>()
   let desde = 0
@@ -76,7 +85,7 @@ async function calcular(): Promise<ResumenGeneral> {
     const { data, error } = await supabase
       .from('producciones')
       .select(
-        'fecha, semana, racimos_semana_7, racimos_semana_8, racimos_semana_9, racimos_semana_10, racimos_semana_11, racimos_semana_12, items:produccion_items(cajas_20kg)',
+        'fecha, semana, finca, racimos_semana_7, racimos_semana_8, racimos_semana_9, racimos_semana_10, racimos_semana_11, racimos_semana_12, items:produccion_items(cajas_20kg)',
       )
       .order('id')
       .range(desde, desde + TAMANO_PAGINA - 1)
@@ -84,8 +93,8 @@ async function calcular(): Promise<ResumenGeneral> {
     for (const fila of data ?? []) {
       const anio = getIsoYear(fila.fecha)
       const semana = fila.semana ?? getIsoWeek(fila.fecha)
-      const clave = `${anio}-${semana}`
-      const acumulado = porSemana.get(clave) ?? { anio, semana, racimosPorEdad: { ...CERO_POR_EDAD }, cajas20kg: 0 }
+      const clave = `${fila.finca}-${anio}-${semana}`
+      const acumulado = porSemana.get(clave) ?? { anio, semana, finca: fila.finca, racimosPorEdad: { ...CERO_POR_EDAD }, cajas20kg: 0 }
 
       acumulado.racimosPorEdad[7] += fila.racimos_semana_7 ?? 0
       acumulado.racimosPorEdad[8] += fila.racimos_semana_8 ?? 0

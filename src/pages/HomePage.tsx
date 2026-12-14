@@ -6,9 +6,11 @@ import { useColaSincronizacion } from '../lib/useColaSincronizacion'
 import { itemsVisibles, useRegresar } from '../components/Layout'
 import { getIsoWeek, getIsoYear } from '../lib/isoWeek'
 import { fechaLocalHoy } from '../lib/fechaLocal'
+import { posicionFinca } from '../lib/ordenFincas'
 import { BANEX_LOGO_URL } from '../lib/logo'
 import { useResumenGeneral, sumarRangoSemanas, type RacimosPorEdad } from '../lib/useResumenGeneral'
 import { usePresupuestoSemana } from '../lib/usePresupuestoSemana'
+import { usePlanCajas20kgPorSemana, sumarRangoPlanCajas20kg } from '../lib/usePlanCajas20kgPorSemana'
 
 const SEMANAS_DISPONIBLES = Array.from({ length: 53 }, (_, i) => i + 1)
 
@@ -140,6 +142,7 @@ export default function HomePage() {
   const { pendientes } = useColaSincronizacion()
   const { resumen } = useResumenGeneral()
   const { filas: presupuesto } = usePresupuestoSemana()
+  const { resumen: planSemanal } = usePlanCajas20kgPorSemana()
   const navigate = useNavigate()
   const regresar = useRegresar()
   // La carpeta abierta de "Accesos rápidos" vive en la URL (?carpeta=...) en
@@ -169,9 +172,24 @@ export default function HomePage() {
   const [semanaHasta, setSemanaHasta] = useState(semana)
   const esRangoPorDefecto = semanaDesde === 1 && semanaHasta === semana
 
-  const rango = resumen ? sumarRangoSemanas(resumen.porSemana, anio, semanaDesde, semanaHasta) : null
+  // Filtro de finca del Resumen general: null = todas las fincas juntas (el
+  // consolidado de siempre). Con una finca elegida, todas las tarjetas se
+  // acotan a esa finca sola.
+  const [fincaFiltro, setFincaFiltro] = useState<string | null>(null)
+  const fincasOrdenadas = [...fincas].sort((a, b) => posicionFinca(a.nombre) - posicionFinca(b.nombre))
 
-  const presupuestoRango = presupuesto.filter((f) => f.anio === anio && f.semana >= semanaDesde && f.semana <= semanaHasta)
+  const rango = resumen ? sumarRangoSemanas(resumen.porSemana, anio, semanaDesde, semanaHasta, fincaFiltro) : null
+
+  const claveFincaPresupuesto = fincaFiltro ?? 'TOTAL'
+  const presupuestoFinca = presupuesto.filter((f) => f.finca === claveFincaPresupuesto)
+  // El presupuesto por finca se importa de hojas puntuales del mismo Excel
+  // (ver importarPresupuestoExcel.ts); una finca "histórica" que ya se
+  // unificó en otra (p. ej. GOLONDRINA NUEVA/VIEJA, LAS DELICIAS) no tiene
+  // hoja propia — se avisa en vez de mostrar un cumplimiento inventado.
+  const fincaSinPresupuestoPropio = fincaFiltro !== null && presupuestoFinca.length === 0
+  const notaSinPresupuestoFinca = `El presupuesto no está desglosado para ${fincaFiltro} (se unificó en otra finca o no viene en el Excel importado).`
+
+  const presupuestoRango = presupuestoFinca.filter((f) => f.anio === anio && f.semana >= semanaDesde && f.semana <= semanaHasta)
   const racimosPresupuestados = presupuestoRango.reduce((suma, f) => suma + (f.racimos_presupuestados ?? 0), 0)
   const cajasPresupuestadas = presupuestoRango.reduce((suma, f) => suma + (f.cajas_20kg_presupuestadas ?? 0), 0)
   const cumplimientoEmbolse = rango && racimosPresupuestados > 0 ? (rango.racimosTotal / racimosPresupuestados) * 100 : null
@@ -180,16 +198,26 @@ export default function HomePage() {
   // "A cierre de año": lo real del rango elegido contra el presupuesto de
   // las 52 semanas completas (no solo las del rango) — por eso da un %
   // distinto (más bajo, normalmente) al de "Cumplimiento cajas 20kg".
-  const presupuestoAnioCompleto = presupuesto.filter((f) => f.anio === anio)
+  const presupuestoAnioCompleto = presupuestoFinca.filter((f) => f.anio === anio)
   const cajasPresupuestadasAnioCompleto = presupuestoAnioCompleto.reduce((suma, f) => suma + (f.cajas_20kg_presupuestadas ?? 0), 0)
   const cajasHaPresupuestadasAnioCompleto = presupuestoAnioCompleto.reduce((suma, f) => suma + (f.cajas_ha_presupuestadas ?? 0), 0)
-  const hectareasReales = fincas.reduce((suma, f) => suma + (f.hectareas ?? 0), 0)
+  const hectareasReales = fincaFiltro
+    ? (fincas.find((f) => f.nombre === fincaFiltro)?.hectareas ?? 0)
+    : fincas.reduce((suma, f) => suma + (f.hectareas ?? 0), 0)
 
   const cumplimientoCierreAnioCajas =
     rango && cajasPresupuestadasAnioCompleto > 0 ? (rango.cajas20kg / cajasPresupuestadasAnioCompleto) * 100 : null
   const cajasHaReal = rango && hectareasReales > 0 ? rango.cajas20kg / hectareasReales : null
   const cumplimientoCierreAnioCajasHa =
     cajasHaReal !== null && cajasHaPresupuestadasAnioCompleto > 0 ? (cajasHaReal / cajasHaPresupuestadasAnioCompleto) * 100 : null
+
+  // "Cumplimiento plan semanal": lo producido (cajas de 20kg) contra lo
+  // programado en el Plan general para las mismas semanas/finca — a
+  // diferencia de las tarjetas de arriba, el Plan general sí tiene datos
+  // por finca desde siempre (no depende de ningún Excel de presupuesto).
+  const rangoPlan = planSemanal ? sumarRangoPlanCajas20kg(planSemanal.porSemana, anio, semanaDesde, semanaHasta, fincaFiltro) : null
+  const cumplimientoPlanSemanal =
+    rango && rangoPlan && rangoPlan.cajas20kgPlan > 0 ? (rango.cajas20kg / rangoPlan.cajas20kgPlan) * 100 : null
 
   return (
     <div>
@@ -207,9 +235,21 @@ export default function HomePage() {
         <div className="mt-5 flex flex-wrap gap-2">
           <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">Semana {semana}</span>
           {perfil?.rol && <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">{ROL_LABEL[perfil.rol]}</span>}
-          <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">
-            {fincas.length} finca{fincas.length === 1 ? '' : 's'}
-          </span>
+          <select
+            value={fincaFiltro ?? ''}
+            onChange={(e) => setFincaFiltro(e.target.value || null)}
+            className="rounded-full border-none bg-white/15 px-3 py-1 text-xs font-semibold text-white focus:outline-none [&>option]:text-gray-900"
+            title="Filtrar las tarjetas de abajo por finca"
+          >
+            <option value="">
+              {fincas.length} finca{fincas.length === 1 ? '' : 's'} (todas)
+            </option>
+            {fincasOrdenadas.map((f) => (
+              <option key={f.nombre} value={f.nombre}>
+                {f.nombre}
+              </option>
+            ))}
+          </select>
           {pendientes > 0 ? (
             <span className="rounded-full bg-amber-400/90 px-3 py-1 text-xs font-semibold text-banex-900">
               📶 {pendientes} pendiente{pendientes === 1 ? '' : 's'} de sincronizar
@@ -270,7 +310,8 @@ export default function HomePage() {
       <div className="mt-8">
         <h2 className="text-lg font-bold text-banex-900">Resumen general</h2>
         <p className="text-sm text-gray-500">
-          Indicadores de semanas {semanaDesde} a {semanaHasta}. Los que aún no tienen fuente de datos se irán conectando más adelante.
+          Indicadores de semanas {semanaDesde} a {semanaHasta} · {fincaFiltro ?? 'todas las fincas'}. Los que aún no tienen fuente de datos se
+          irán conectando más adelante.
         </p>
 
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -282,7 +323,7 @@ export default function HomePage() {
                 ? `${FORMATO_ENTERO.format(rango.cajas20kg)} de ${FORMATO_ENTERO.format(cajasPresupuestadas)} cajas ppto.`
                 : undefined
             }
-            nota="Falta importar el presupuesto de cajas (Catálogo → Presupuesto)."
+            nota={fincaSinPresupuestoPropio ? notaSinPresupuestoFinca : 'Falta importar el presupuesto de cajas (Catálogo → Presupuesto).'}
             badge={cumplimientoCajas20kg !== null ? { texto: cumplimientoCajas20kg >= 100 ? 'En meta' : 'Atención', tono: cumplimientoCajas20kg >= 100 ? 'bien' : 'atencion' } : undefined}
           />
           <TarjetaKpi
@@ -293,7 +334,7 @@ export default function HomePage() {
                 ? `${FORMATO_ENTERO.format(rango.cajas20kg)} de ${FORMATO_ENTERO.format(cajasPresupuestadasAnioCompleto)} cajas ppto. proyectadas`
                 : undefined
             }
-            nota="Falta importar el presupuesto de cajas (Catálogo → Presupuesto)."
+            nota={fincaSinPresupuestoPropio ? notaSinPresupuestoFinca : 'Falta importar el presupuesto de cajas (Catálogo → Presupuesto).'}
             badge={
               cumplimientoCierreAnioCajas !== null
                 ? { texto: cumplimientoCierreAnioCajas >= 100 ? 'En meta' : 'Atención', tono: cumplimientoCierreAnioCajas >= 100 ? 'bien' : 'atencion' }
@@ -308,7 +349,7 @@ export default function HomePage() {
                 ? `${FORMATO_UN_DECIMAL.format(cajasHaReal)} de ${FORMATO_UN_DECIMAL.format(cajasHaPresupuestadasAnioCompleto)} cajas/ha ppto. proyectadas`
                 : undefined
             }
-            nota="Falta importar el presupuesto de cajas/ha (Catálogo → Presupuesto)."
+            nota={fincaSinPresupuestoPropio ? notaSinPresupuestoFinca : 'Falta importar el presupuesto de cajas/ha (Catálogo → Presupuesto).'}
             badge={
               cumplimientoCierreAnioCajasHa !== null
                 ? { texto: cumplimientoCierreAnioCajasHa >= 100 ? 'En meta' : 'Atención', tono: cumplimientoCierreAnioCajasHa >= 100 ? 'bien' : 'atencion' }
@@ -323,7 +364,7 @@ export default function HomePage() {
                 ? `${FORMATO_ENTERO.format(rango.racimosTotal)} de ${FORMATO_ENTERO.format(racimosPresupuestados)} racimos ppto.`
                 : undefined
             }
-            nota="Falta importar el presupuesto de racimos (Catálogo → Presupuesto)."
+            nota={fincaSinPresupuestoPropio ? notaSinPresupuestoFinca : 'Falta importar el presupuesto de racimos (Catálogo → Presupuesto).'}
             badge={cumplimientoEmbolse !== null ? { texto: cumplimientoEmbolse >= 100 ? 'En meta' : 'Atención', tono: cumplimientoEmbolse >= 100 ? 'bien' : 'atencion' } : undefined}
           />
           <TarjetaKpi
@@ -341,8 +382,18 @@ export default function HomePage() {
           <TarjetaKpi titulo="Rechazo por manejo" valor={null} nota="Todavía no hay un dato de cajas de manejo en la app." />
           <TarjetaKpi
             titulo="Cumplimiento plan semanal"
-            valor={null}
-            nota="Falta comparar lo producido contra el plan diario (aviso de corte)."
+            valor={cumplimientoPlanSemanal !== null ? `${FORMATO_PORCENTAJE.format(cumplimientoPlanSemanal)}%` : null}
+            detalle={
+              cumplimientoPlanSemanal !== null && rango && rangoPlan
+                ? `${FORMATO_ENTERO.format(rango.cajas20kg)} de ${FORMATO_ENTERO.format(rangoPlan.cajas20kgPlan)} cajas 20kg del plan`
+                : undefined
+            }
+            nota="Falta programar cajas 20kg en el Plan general para estas semanas."
+            badge={
+              cumplimientoPlanSemanal !== null
+                ? { texto: cumplimientoPlanSemanal >= 100 ? 'En meta' : 'Atención', tono: cumplimientoPlanSemanal >= 100 ? 'bien' : 'atencion' }
+                : undefined
+            }
           />
         </div>
       </div>

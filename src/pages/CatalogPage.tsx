@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabaseClient'
 import { useAuth } from '../lib/AuthContext'
 import { useReferencias } from '../lib/useReferencias'
 import { useFincas } from '../lib/useFincas'
+import { posicionFinca } from '../lib/ordenFincas'
 import { useLotes } from '../lib/useLotes'
 import { puedeEscribir, usePerfil } from '../lib/usePerfil'
 import { usePerfiles } from '../lib/usePerfiles'
@@ -1269,6 +1270,7 @@ function PresupuestoTab() {
   const [error, setError] = useState<string | null>(null)
   const [guardando, setGuardando] = useState(false)
   const [guardadoOk, setGuardadoOk] = useState(false)
+  const [fincaVista, setFincaVista] = useState('TOTAL')
   const inputRef = useRef<HTMLInputElement>(null)
 
   async function procesarArchivo(file: File) {
@@ -1301,8 +1303,8 @@ function PresupuestoTab() {
     try {
       await guardarImportacionPresupuesto(supabase, resultado, userId)
       try {
-        localStorage.removeItem('approban_cache_presupuesto_semana')
-        localStorage.removeItem('approban_cache_resumen_general')
+        localStorage.removeItem('approban_cache_presupuesto_semana_v2')
+        localStorage.removeItem('approban_cache_resumen_general_v3')
       } catch {
         // localStorage no disponible: sin caché que limpiar, sin consecuencia.
       }
@@ -1323,13 +1325,16 @@ function PresupuestoTab() {
     if (inputRef.current) inputRef.current.value = ''
   }
 
-  const filasOrdenadas = [...filas].sort((a, b) => a.anio * 100 + a.semana - (b.anio * 100 + b.semana))
+  const fincasConPresupuesto = [...new Set(filas.map((f) => f.finca))].filter((f) => f !== 'TOTAL').sort((a, b) => posicionFinca(a) - posicionFinca(b))
+  const filasVista = filas.filter((f) => f.finca === fincaVista)
+  const filasOrdenadas = [...filasVista].sort((a, b) => a.anio * 100 + a.semana - (b.anio * 100 + b.semana))
 
   return (
     <div>
       <p className="mb-4 text-sm text-gray-500">
-        Presupuesto semanal del grupo (no por finca) de racimos a cosechar y de cajas de 18,6/20kg. Alimenta las
-        tarjetas "Cumplimiento embolse" y "Cumplimiento cajas 20kg" de Inicio.
+        Presupuesto semanal de racimos a cosechar y de cajas de 18,6/20kg, del grupo y por finca (según las hojas del
+        mismo Excel). Alimenta las tarjetas "Cumplimiento embolse" y "Cumplimiento cajas 20kg" de Inicio, incluyendo
+        el filtro por finca.
       </p>
 
       {escritura && (
@@ -1404,6 +1409,16 @@ function PresupuestoTab() {
                 </table>
               </div>
 
+              <p className="mt-3 text-sm text-gray-600">
+                Fincas reconocidas en este archivo ({resultado.porFinca.length} de {resultado.porFinca.length + resultado.fincasOmitidas.length}
+                ): {resultado.porFinca.map((f) => f.finca).join(', ') || '—'}.
+              </p>
+              {resultado.fincasOmitidas.length > 0 && (
+                <p className="mt-1 text-sm text-amber-700">
+                  Sin hoja propia en este archivo (quedan sin presupuesto por finca): {resultado.fincasOmitidas.join(', ')}.
+                </p>
+              )}
+
               <div className="mt-4 flex flex-wrap items-center gap-3">
                 <button
                   onClick={confirmarImportacion}
@@ -1440,11 +1455,27 @@ function PresupuestoTab() {
       )}
 
       <div className="rounded-xl border border-gray-100 bg-white shadow-sm p-4">
-        <SectionHeading>Presupuesto guardado ({filas.length} semanas)</SectionHeading>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <SectionHeading>Presupuesto guardado ({filasVista.length} semanas)</SectionHeading>
+          {fincasConPresupuesto.length > 0 && (
+            <select
+              value={fincaVista}
+              onChange={(e) => setFincaVista(e.target.value)}
+              className="rounded-lg border border-gray-200 px-2 py-1 text-sm text-gray-700"
+            >
+              <option value="TOTAL">Total del grupo</option>
+              {fincasConPresupuesto.map((f) => (
+                <option key={f} value={f}>
+                  {f}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
         {loading ? (
           <p className="py-8 text-center text-sm text-gray-500">Cargando...</p>
-        ) : filas.length === 0 ? (
-          <p className="py-6 text-center text-sm text-gray-500">Todavía no se ha importado ningún presupuesto.</p>
+        ) : filasVista.length === 0 ? (
+          <p className="py-6 text-center text-sm text-gray-500">Todavía no se ha importado ningún presupuesto para {fincaVista === 'TOTAL' ? 'el grupo' : fincaVista}.</p>
         ) : (
           <div className="max-h-80 overflow-y-auto">
             <table className="w-full text-sm">
