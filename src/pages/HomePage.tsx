@@ -229,6 +229,16 @@ export default function HomePage() {
       ? (rangoPlanProducido.cajas20kg / rangoPlanMeta.cajas20kgPlan) * 100
       : null
 
+  // "Cajas exportadas" = lo producido menos el rechazo por calidad y por
+  // manejo. Las dos tarjetas de rechazo todavía no tienen una fuente de
+  // datos real (ver sus notas abajo), así que por ahora el descuento es 0 y
+  // esta tarjeta muestra el total producido — en cuanto se capture el
+  // rechazo por cada motivo, restarlo aquí lo reflejará automáticamente.
+  const cajasRechazadasCalidad = 0
+  const cajasRechazadasManejo = 0
+  const cajasExportadasCajaACaja = rango ? rango.cajasCajaACaja - cajasRechazadasCalidad - cajasRechazadasManejo : null
+  const cajasExportadas20kg = rango ? rango.cajas20kg - cajasRechazadasCalidad - cajasRechazadasManejo : null
+
   return (
     <div>
       <div className="overflow-hidden rounded-2xl bg-gradient-to-br from-banex-700 via-banex-700 to-banex-900 p-6 text-white shadow-md sm:p-8">
@@ -390,6 +400,15 @@ export default function HomePage() {
             nota="El campo existe en la base, pero Registrar todavía no lo captura en ningún formulario."
           />
           <TarjetaKpi titulo="Rechazo por manejo" valor={null} nota="Todavía no hay un dato de cajas de manejo en la app." />
+          <TarjetaKpi
+            titulo="Cajas exportadas"
+            valor={cajasExportadasCajaACaja !== null ? `${FORMATO_ENTERO.format(cajasExportadasCajaACaja)} cajas` : null}
+            detalle={
+              cajasExportadas20kg !== null
+                ? `${FORMATO_ENTERO.format(cajasExportadas20kg)} cajas de 20kg · producido menos rechazo por calidad y manejo (aún en 0, no se capturan todavía)`
+                : undefined
+            }
+          />
           <TarjetaKpi
             titulo="Cumplimiento plan semanal"
             valor={cumplimientoPlanSemanal !== null ? `${FORMATO_PORCENTAJE.format(cumplimientoPlanSemanal)}%` : null}
