@@ -212,12 +212,22 @@ export default function HomePage() {
     cajasHaReal !== null && cajasHaPresupuestadasAnioCompleto > 0 ? (cajasHaReal / cajasHaPresupuestadasAnioCompleto) * 100 : null
 
   // "Cumplimiento plan semanal": lo producido (cajas de 20kg) contra lo
-  // programado en el Plan general para las mismas semanas/finca — a
-  // diferencia de las tarjetas de arriba, el Plan general sí tiene datos
-  // por finca desde siempre (no depende de ningún Excel de presupuesto).
-  const rangoPlan = planSemanal ? sumarRangoPlanCajas20kg(planSemanal.porSemana, anio, semanaDesde, semanaHasta, fincaFiltro) : null
+  // programado en el Plan general — a diferencia de las tarjetas de arriba,
+  // el Plan general sí tiene datos por finca desde siempre (no depende de
+  // ningún Excel de presupuesto). Usa su propio filtro de semana (una semana
+  // puntual o todas), independiente del rango "comparar semanas" de las
+  // demás tarjetas: comparar un rango amplio de semanas contra el plan
+  // semanal da un % que no significa nada (mezcla metas de semanas
+  // distintas), así que esta tarjeta necesita poder verse semana a semana.
+  const [semanaPlanFiltro, setSemanaPlanFiltro] = useState<number | null>(semana)
+  const planDesde = semanaPlanFiltro ?? 1
+  const planHasta = semanaPlanFiltro ?? 53
+  const rangoPlanProducido = resumen ? sumarRangoSemanas(resumen.porSemana, anio, planDesde, planHasta, fincaFiltro) : null
+  const rangoPlanMeta = planSemanal ? sumarRangoPlanCajas20kg(planSemanal.porSemana, anio, planDesde, planHasta, fincaFiltro) : null
   const cumplimientoPlanSemanal =
-    rango && rangoPlan && rangoPlan.cajas20kgPlan > 0 ? (rango.cajas20kg / rangoPlan.cajas20kgPlan) * 100 : null
+    rangoPlanProducido && rangoPlanMeta && rangoPlanMeta.cajas20kgPlan > 0
+      ? (rangoPlanProducido.cajas20kg / rangoPlanMeta.cajas20kgPlan) * 100
+      : null
 
   return (
     <div>
@@ -384,17 +394,33 @@ export default function HomePage() {
             titulo="Cumplimiento plan semanal"
             valor={cumplimientoPlanSemanal !== null ? `${FORMATO_PORCENTAJE.format(cumplimientoPlanSemanal)}%` : null}
             detalle={
-              cumplimientoPlanSemanal !== null && rango && rangoPlan
-                ? `${FORMATO_ENTERO.format(rango.cajas20kg)} de ${FORMATO_ENTERO.format(rangoPlan.cajas20kgPlan)} cajas 20kg del plan`
+              cumplimientoPlanSemanal !== null && rangoPlanProducido && rangoPlanMeta
+                ? `${FORMATO_ENTERO.format(rangoPlanProducido.cajas20kg)} de ${FORMATO_ENTERO.format(rangoPlanMeta.cajas20kgPlan)} cajas 20kg del plan · ${
+                    semanaPlanFiltro ? `semana ${semanaPlanFiltro}` : 'todas las semanas'
+                  }`
                 : undefined
             }
-            nota="Falta programar cajas 20kg en el Plan general para estas semanas."
+            nota="Falta programar cajas 20kg en el Plan general para esta semana."
             badge={
               cumplimientoPlanSemanal !== null
                 ? { texto: cumplimientoPlanSemanal >= 100 ? 'En meta' : 'Atención', tono: cumplimientoPlanSemanal >= 100 ? 'bien' : 'atencion' }
                 : undefined
             }
-          />
+          >
+            <select
+              value={semanaPlanFiltro ?? ''}
+              onChange={(e) => setSemanaPlanFiltro(e.target.value ? Number(e.target.value) : null)}
+              className="mt-2 w-fit rounded-md border border-gray-200 px-1.5 py-0.5 text-xs text-gray-700 focus:outline-none"
+              title="Semana a revisar en esta tarjeta"
+            >
+              <option value="">Todas las semanas</option>
+              {SEMANAS_DISPONIBLES.map((s) => (
+                <option key={s} value={s}>
+                  Semana {s}
+                </option>
+              ))}
+            </select>
+          </TarjetaKpi>
         </div>
       </div>
 
