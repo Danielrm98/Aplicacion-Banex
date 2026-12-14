@@ -70,7 +70,16 @@ export function useRegresar() {
 
 export default function Layout() {
   const { perfil } = usePerfil()
-  const esAdmin = perfil?.rol === 'admin' || perfil?.rol === 'admin_lectura'
+  // El rol se "pega" una vez conocido: al volver de otra app/ventana,
+  // Supabase a veces dispara un instante de sesión nula antes de confirmar
+  // la de siempre (reintento de refresco de token), y en ese instante
+  // `perfil` queda en null — sin esto, admin/admin_lectura veían aparecer y
+  // desaparecer el menú lateral cada vez que volvían a la pestaña.
+  const [rolConocido, setRolConocido] = useState(perfil?.rol)
+  useEffect(() => {
+    if (perfil?.rol) setRolConocido(perfil.rol)
+  }, [perfil?.rol])
+  const esAdmin = rolConocido === 'admin' || rolConocido === 'admin_lectura'
   const items = itemsVisibles(perfil?.rol)
   const { pendientes, sincronizando, sincronizarAhora } = useColaSincronizacion()
   const location = useLocation()
