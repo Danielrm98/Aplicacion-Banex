@@ -9,8 +9,11 @@ interface Criterio {
   anio: number
 }
 
+// _v2 porque plan_items ahora trae cajas_20kg_plan — así un caché viejo en
+// el navegador de alguien (de antes de esa columna) no se usa tal cual y
+// trona el render al faltarle el campo.
 function claveCache({ finca, semana, anio }: Criterio): string {
-  return `approban_cache_plan_${finca}_${anio}_${semana}`
+  return `approban_cache_plan_v2_${finca}_${anio}_${semana}`
 }
 
 export function usePlan(criterio: Criterio) {

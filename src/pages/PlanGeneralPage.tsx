@@ -85,7 +85,8 @@ function PlanSemanalTab() {
 
   const [semana, setSemana] = useState(() => getIsoWeek(fechaLocalHoy()))
   const [anio, setAnio] = useState(() => new Date().getFullYear())
-  const claveCachePlanes = (a: number, s: number) => `approban_cache_planes_general_${a}_${s}`
+  // _v2 porque plan_items ahora trae cajas_20kg_plan (ver usePlan.ts).
+  const claveCachePlanes = (a: number, s: number) => `approban_cache_planes_general_v2_${a}_${s}`
   const [planes, setPlanes] = useState<PlanSemana[]>(() => leerCacheLocal<PlanSemana[]>(claveCachePlanes(anio, semana)) ?? [])
   const [loading, setLoading] = useState(() => leerCacheLocal<PlanSemana[]>(claveCachePlanes(anio, semana)) === null)
   const [error, setError] = useState<string | null>(null)

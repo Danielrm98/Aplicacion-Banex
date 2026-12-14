@@ -132,7 +132,7 @@ export default function PlanPage() {
 
   const totalPalletsPlan = plan?.items.reduce((sum, it) => sum + it.pallets_plan, 0) ?? 0
   const totalCajasPlan = plan?.items.reduce((sum, it) => sum + it.cajas_plan, 0) ?? 0
-  const totalCajas20kgPlan = plan?.items.reduce((sum, it) => sum + it.cajas_20kg_plan, 0) ?? 0
+  const totalCajas20kgPlan = plan?.items.reduce((sum, it) => sum + (it.cajas_20kg_plan ?? 0), 0) ?? 0
   const totalCajasProducidas = plan?.items.reduce((sum, it) => sum + (producidoMap.get(it.referencia) ?? 0), 0) ?? 0
   const totalPalletsProducidos =
     plan?.items.reduce((sum, it) => {
@@ -445,7 +445,7 @@ function PlanItemRow({
           : item.cajas_plan}
       </td>
       <td className="py-1.5 pr-3 text-gray-500">
-        {editing ? (cat ? cajas20kgDe(draftPallets, cat).toFixed(2) : '—') : item.cajas_20kg_plan.toFixed(2)}
+        {editing ? (cat ? cajas20kgDe(draftPallets, cat).toFixed(2) : '—') : (item.cajas_20kg_plan ?? 0).toFixed(2)}
       </td>
       <td className="py-1.5 pr-3">{cajasProducidas}</td>
       <td className="py-1.5 pr-3 text-gray-500">{palletsProducidos !== null ? palletsProducidos.toFixed(2) : '—'}</td>
@@ -520,7 +520,7 @@ function PlanItemCard({
   const faltanteCajas = item.cajas_plan - cajasProducidas
   const faltantePallets = cajasPallet ? item.pallets_plan - cajasProducidas / cajasPallet : null
   const cajasPlanMostrado = editing ? (cajasPallet ? Math.round(draftPallets * cajasPallet) : null) : item.cajas_plan
-  const cajas20kgMostrado = editing ? (cat ? cajas20kgDe(draftPallets, cat) : null) : item.cajas_20kg_plan
+  const cajas20kgMostrado = editing ? (cat ? cajas20kgDe(draftPallets, cat) : null) : (item.cajas_20kg_plan ?? 0)
 
   async function save() {
     setBusy(true)
