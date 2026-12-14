@@ -3,7 +3,11 @@
 // para traer el rechazo semanal por finca: columna K "Cajas Rechazadas"
 // (calidad) y columna L "Cajas Manejo", que hoy no se capturan en ningún
 // formulario de la app. Se importa como agregado semanal por finca (igual
-// que presupuestos_semana), no por línea de produccion_items.
+// que presupuestos_semana), no por línea de produccion_items. El
+// equivalente en cajas de 20kg de cada tipo se calcula multiplicando por el
+// Factor Conversión de esa misma fila (columna N, propio de cada marca), no
+// restando columnas ya convertidas — así se puede mostrar por separado el
+// 20kg de calidad y el de manejo, no solo el combinado.
 //
 // Cada fila de esta hoja ya trae su propio Año/Semana (columnas A/B) con
 // numeración ISO real de cosecha (no el "año de campaña" del presupuesto),
@@ -20,8 +24,7 @@ const COL_SEMANA = 2
 const COL_FINCA = 5
 const COL_CAJAS_RECHAZADAS = 11 // K: "Cajas Rechazadas" (calidad)
 const COL_CAJAS_MANEJO = 12 // L: "Cajas Manejo"
-const COL_CAJAS_20KG_REALES = 15 // O: "Cajas 20kg Reales" (= Cajas Procesadas × Factor Conversión)
-const COL_CAJAS_20KG_EXPORTADAS = 16 // P: "Cajas 20kg Exportadas" (= Cajas Exportadas × Factor Conversión)
+const COL_FACTOR_CONVERSION = 14 // N: "Factor Conversión" (por marca/semana)
 
 function valorCelda(cell: ExcelJS.Cell): number | null {
   const v = cell.value
@@ -50,6 +53,8 @@ export interface FilaRechazoSemana {
   cajasRechazadasCalidad: number
   cajasRechazadasManejo: number
   cajas20kgRechazadas: number
+  cajas20kgRechazadasCalidad: number
+  cajas20kgRechazadasManejo: number
 }
 
 export interface ResultadoImportacionRechazos {
@@ -78,11 +83,24 @@ export function procesarLibroRechazos(workbook: ExcelJS.Workbook, fincasValidas:
   const fincasOmitidas = new Set<string>()
   const acumulado = new Map<string, FilaRechazoSemana>()
 
-  function sumar(clave: string, finca: string, anio: number, semana: number, calidad: number, manejo: number, cajas20kg: number) {
-    const acc = acumulado.get(clave) ?? { anio, semana, finca, cajasRechazadasCalidad: 0, cajasRechazadasManejo: 0, cajas20kgRechazadas: 0 }
+  function sumar(
+    clave: string,
+    finca: string,
+    anio: number,
+    semana: number,
+    calidad: number,
+    manejo: number,
+    calidad20kg: number,
+    manejo20kg: number,
+  ) {
+    const acc =
+      acumulado.get(clave) ??
+      { anio, semana, finca, cajasRechazadasCalidad: 0, cajasRechazadasManejo: 0, cajas20kgRechazadas: 0, cajas20kgRechazadasCalidad: 0, cajas20kgRechazadasManejo: 0 }
     acc.cajasRechazadasCalidad += calidad
     acc.cajasRechazadasManejo += manejo
-    acc.cajas20kgRechazadas += cajas20kg
+    acc.cajas20kgRechazadasCalidad += calidad20kg
+    acc.cajas20kgRechazadasManejo += manejo20kg
+    acc.cajas20kgRechazadas += calidad20kg + manejo20kg
     acumulado.set(clave, acc)
   }
 
@@ -95,18 +113,18 @@ export function procesarLibroRechazos(workbook: ExcelJS.Workbook, fincasValidas:
 
     const calidad = valorCelda(row.getCell(COL_CAJAS_RECHAZADAS)) ?? 0
     const manejo = valorCelda(row.getCell(COL_CAJAS_MANEJO)) ?? 0
-    const cajas20kgReales = valorCelda(row.getCell(COL_CAJAS_20KG_REALES)) ?? 0
-    const cajas20kgExportadas = valorCelda(row.getCell(COL_CAJAS_20KG_EXPORTADAS)) ?? 0
-    const cajas20kgRechazadas = cajas20kgReales - cajas20kgExportadas
+    const factorConversion = valorCelda(row.getCell(COL_FACTOR_CONVERSION)) ?? 0
+    const calidad20kg = calidad * factorConversion
+    const manejo20kg = manejo * factorConversion
 
-    sumar(`TOTAL-${anio}-${semana}`, 'TOTAL', anio, semana, calidad, manejo, cajas20kgRechazadas)
+    sumar(`TOTAL-${anio}-${semana}`, 'TOTAL', anio, semana, calidad, manejo, calidad20kg, manejo20kg)
 
     const finca = mapaFincas.get(normalizar(textoFinca))
     if (!finca) {
       fincasOmitidas.add(textoFinca)
       continue
     }
-    sumar(`${finca}-${anio}-${semana}`, finca, anio, semana, calidad, manejo, cajas20kgRechazadas)
+    sumar(`${finca}-${anio}-${semana}`, finca, anio, semana, calidad, manejo, calidad20kg, manejo20kg)
   }
 
   const filas = [...acumulado.values()]
@@ -141,6 +159,8 @@ export async function guardarImportacionRechazos(
     cajas_rechazadas_calidad: f.cajasRechazadasCalidad,
     cajas_rechazadas_manejo: f.cajasRechazadasManejo,
     cajas_20kg_rechazadas: f.cajas20kgRechazadas,
+    cajas_20kg_rechazadas_calidad: f.cajas20kgRechazadasCalidad,
+    cajas_20kg_rechazadas_manejo: f.cajas20kgRechazadasManejo,
     updated_by: userId,
   }))
   for (const lote of enLotes(filasUpsert, 500)) {

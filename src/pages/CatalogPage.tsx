@@ -1574,7 +1574,7 @@ function RechazosTab() {
     try {
       await guardarImportacionRechazos(supabase, resultado, userId)
       try {
-        localStorage.removeItem('approban_cache_rechazos_semana_v1')
+        localStorage.removeItem('approban_cache_rechazos_semana_v2')
       } catch {
         // localStorage no disponible: sin caché que limpiar, sin consecuencia.
       }

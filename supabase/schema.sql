@@ -1824,6 +1824,8 @@ create table public.rechazos_semana (
   cajas_rechazadas_calidad numeric,
   cajas_rechazadas_manejo numeric,
   cajas_20kg_rechazadas numeric,
+  cajas_20kg_rechazadas_calidad numeric,
+  cajas_20kg_rechazadas_manejo numeric,
   updated_at timestamptz not null default now(),
   updated_by uuid references auth.users (id),
   primary key (anio, semana, finca)

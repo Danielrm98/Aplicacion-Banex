@@ -406,13 +406,21 @@ export default function HomePage() {
           <TarjetaKpi
             titulo="Rechazo por calidad"
             valor={hayDatosRechazo ? `${FORMATO_ENTERO.format(rechazoRango.cajasRechazadasCalidad)} cajas` : null}
-            detalle={hayDatosRechazo ? `Semanas ${semanaDesde}-${semanaHasta} · ${fincaFiltro ?? 'todas las fincas'}` : undefined}
+            detalle={
+              hayDatosRechazo
+                ? `${FORMATO_ENTERO.format(rechazoRango.cajas20kgRechazadasCalidad)} cajas de 20kg · semanas ${semanaDesde}-${semanaHasta} · ${fincaFiltro ?? 'todas las fincas'}`
+                : undefined
+            }
             nota="Falta importar el rechazo (Catálogo → Rechazos)."
           />
           <TarjetaKpi
             titulo="Rechazo por manejo"
             valor={hayDatosRechazo ? `${FORMATO_ENTERO.format(rechazoRango.cajasRechazadasManejo)} cajas` : null}
-            detalle={hayDatosRechazo ? `Semanas ${semanaDesde}-${semanaHasta} · ${fincaFiltro ?? 'todas las fincas'}` : undefined}
+            detalle={
+              hayDatosRechazo
+                ? `${FORMATO_ENTERO.format(rechazoRango.cajas20kgRechazadasManejo)} cajas de 20kg · semanas ${semanaDesde}-${semanaHasta} · ${fincaFiltro ?? 'todas las fincas'}`
+                : undefined
+            }
             nota="Falta importar el rechazo (Catálogo → Rechazos)."
           />
           <TarjetaKpi
