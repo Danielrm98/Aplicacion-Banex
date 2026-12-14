@@ -353,7 +353,7 @@ export default function HomePage() {
             <button
               type="button"
               onClick={regresar}
-              className="flex items-center gap-1 text-sm font-medium text-banex-700 hover:text-banex-900"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-banex-700 shadow-sm transition-colors hover:border-banex-300 hover:bg-banex-50 hover:text-banex-900"
             >
               ← Accesos rápidos
             </button>
