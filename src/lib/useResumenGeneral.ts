@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { supabase } from './supabaseClient'
 import { leerCacheLocal } from './consultaConCache'
 import { getIsoWeek, getIsoYear } from './isoWeek'
+import { fincasEquivalentes } from './fincasUnificadas'
 
 export interface RacimosPorEdad {
   7: number
@@ -38,7 +39,8 @@ const CERO_POR_EDAD: RacimosPorEdad = { 7: 0, 8: 0, 9: 0, 10: 0, 11: 0, 12: 0 }
 
 /** Suma todas las semanas de `porSemana` cuyo año sea `anio` y cuya semana
  * esté entre `desde` y `hasta` (ambas inclusive). Si se pasa `finca`, solo
- * suma esa finca; si no, suma todas (el total del grupo, como antes). */
+ * suma esa finca (incluyendo sus nombres viejos ya unificados, ver
+ * fincasEquivalentes); si no, suma todas (el total del grupo, como antes). */
 export function sumarRangoSemanas(
   porSemana: ResumenSemana[] | undefined,
   anio: number,
@@ -46,11 +48,12 @@ export function sumarRangoSemanas(
   hasta: number,
   finca?: string | null,
 ): RangoResumen {
+  const fincasValidas = finca ? fincasEquivalentes(finca) : null
   const porEdad: RacimosPorEdad = { ...CERO_POR_EDAD }
   let cajas20kg = 0
   for (const s of porSemana ?? []) {
     if (s.anio !== anio || s.semana < desde || s.semana > hasta) continue
-    if (finca && s.finca !== finca) continue
+    if (fincasValidas && !fincasValidas.includes(s.finca)) continue
     porEdad[7] += s.racimosPorEdad[7]
     porEdad[8] += s.racimosPorEdad[8]
     porEdad[9] += s.racimosPorEdad[9]

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from './supabaseClient'
 import { leerCacheLocal } from './consultaConCache'
+import { fincasEquivalentes } from './fincasUnificadas'
 
 export interface PlanCajas20kgSemana {
   anio: number
@@ -28,10 +29,11 @@ export function sumarRangoPlanCajas20kg(
   hasta: number,
   finca?: string | null,
 ): RangoPlanCajas20kg {
+  const fincasValidas = finca ? fincasEquivalentes(finca) : null
   let cajas20kgPlan = 0
   for (const s of porSemana ?? []) {
     if (s.anio !== anio || s.semana < desde || s.semana > hasta) continue
-    if (finca && s.finca !== finca) continue
+    if (fincasValidas && !fincasValidas.includes(s.finca)) continue
     cajas20kgPlan += s.cajas20kgPlan
   }
   return { cajas20kgPlan }
