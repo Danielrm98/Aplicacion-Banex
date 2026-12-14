@@ -4,6 +4,7 @@ export interface PlanItem {
   referencia: string
   pallets_plan: number
   cajas_plan: number
+  cajas_20kg_plan: number
   created_at: string
 }
 

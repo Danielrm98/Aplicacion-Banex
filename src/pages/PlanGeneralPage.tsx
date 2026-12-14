@@ -23,6 +23,14 @@ import type { Referencia } from '../types/produccion'
 
 const SEMANAS = Array.from({ length: 53 }, (_, i) => i + 1)
 
+// Cajas equivalentes de 20kg de una meta en pallets, con el mismo criterio
+// (cajas/pallet × factor de conversión de la referencia) que ya usa
+// Registrar para la producción real.
+function cajas20kgDe(pallets: number, cat: Referencia | null): number {
+  if (!cat) return 0
+  return Math.round(pallets * cat.cajas_pallet * cat.factor_conversion * 100) / 100
+}
+
 export default function PlanGeneralPage() {
   const { perfil: perfilVista } = usePerfil()
   const esAdmin = perfilVista?.rol === 'admin'
@@ -208,6 +216,16 @@ function PlanSemanalTab() {
     }, 0)
   }
 
+  function totalColumnaCajas20kg(referencia: string) {
+    const cat = catalogoDe(referencia)
+    if (!cat) return 0
+    return fincas.reduce((sum, f) => {
+      const valor = celdas[f.nombre]?.[referencia]
+      if (!valor || valor.trim() === '') return sum
+      return sum + cajas20kgDe(Number(valor) || 0, cat)
+    }, 0)
+  }
+
   const totalGeneral = columnas.reduce((sum, ref) => sum + totalColumnaPallets(ref), 0)
 
   // Lo producido por todas las fincas juntas en esta semana/año, para poder
@@ -270,7 +288,7 @@ function PlanSemanalTab() {
         for (const nuevo of data ?? []) planIdDe.set(nuevo.finca, nuevo.id)
       }
 
-      const itemsUpsert: { plan_id: string; referencia: string; pallets_plan: number; cajas_plan: number }[] = []
+      const itemsUpsert: { plan_id: string; referencia: string; pallets_plan: number; cajas_plan: number; cajas_20kg_plan: number }[] = []
       for (const f of fincas) {
         const planId = planIdDe.get(f.nombre)
         if (!planId) continue
@@ -285,6 +303,7 @@ function PlanSemanalTab() {
             referencia: ref,
             pallets_plan: pallets,
             cajas_plan: cat ? Math.round(pallets * cat.cajas_pallet) : 0,
+            cajas_20kg_plan: cajas20kgDe(pallets, cat),
           })
         }
       }
@@ -401,6 +420,7 @@ function PlanSemanalTab() {
                         const valor = celdas[f.nombre]?.[ref] ?? ''
                         const pallets = Number(valor) || 0
                         const cajas = cat && valor.trim() !== '' ? Math.round(pallets * cat.cajas_pallet) : null
+                        const cajas20kg = cat && valor.trim() !== '' ? cajas20kgDe(pallets, cat) : null
                         return (
                           <td key={ref} className="px-2 py-1.5 text-center">
                             <input
@@ -419,6 +439,9 @@ function PlanSemanalTab() {
                               className="w-20 rounded-md border border-gray-200 bg-gray-50 px-2 py-1 text-center text-xs text-gray-900 transition-colors focus:border-banex-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-banex-500/15 disabled:bg-gray-100"
                             />
                             {cajas !== null && <div className="mt-0.5 text-[10px] text-gray-400">{cajas} cajas</div>}
+                            {cajas20kg !== null && (
+                              <div className="text-[10px] text-gray-400">{cajas20kg.toFixed(2)} cajas 20kg</div>
+                            )}
                           </td>
                         )
                       })}
@@ -452,6 +475,7 @@ function PlanSemanalTab() {
               columnas={columnas}
               catalogoDe={catalogoDe}
               totalColumnaCajas={totalColumnaCajas}
+              totalColumnaCajas20kg={totalColumnaCajas20kg}
               totalColumnaPallets={totalColumnaPallets}
               producidoPorReferencia={producidoPorReferencia}
             />
@@ -496,24 +520,28 @@ function ResumenGlobalPorReferencia({
   columnas,
   catalogoDe,
   totalColumnaCajas,
+  totalColumnaCajas20kg,
   totalColumnaPallets,
   producidoPorReferencia,
 }: {
   columnas: string[]
   catalogoDe: (marca: string) => Referencia | null
   totalColumnaCajas: (referencia: string) => number
+  totalColumnaCajas20kg: (referencia: string) => number
   totalColumnaPallets: (referencia: string) => number
   producidoPorReferencia: Map<string, number>
 }) {
   const filas = columnas.map((ref) => {
     const cat = catalogoDe(ref)
     const cajasPlan = totalColumnaCajas(ref)
+    const cajas20kgPlan = totalColumnaCajas20kg(ref)
     const palletsPlan = totalColumnaPallets(ref)
     const cajasProducidas = producidoPorReferencia.get(ref) ?? 0
     const palletsProducidos = cat && cat.cajas_pallet > 0 ? cajasProducidas / cat.cajas_pallet : null
     return {
       ref,
       cajasPlan,
+      cajas20kgPlan,
       palletsPlan,
       cajasProducidas,
       palletsProducidos,
@@ -523,6 +551,7 @@ function ResumenGlobalPorReferencia({
   })
 
   const totalCajasPlan = filas.reduce((sum, f) => sum + f.cajasPlan, 0)
+  const totalCajas20kgPlan = filas.reduce((sum, f) => sum + f.cajas20kgPlan, 0)
   const totalPalletsPlan = filas.reduce((sum, f) => sum + f.palletsPlan, 0)
   const totalCajasProducidas = filas.reduce((sum, f) => sum + f.cajasProducidas, 0)
   const totalPalletsProducidos = filas.reduce((sum, f) => sum + (f.palletsProducidos ?? 0), 0)
@@ -547,6 +576,7 @@ function ResumenGlobalPorReferencia({
               <th className="py-1.5 pr-3 pl-4 font-medium">Referencia</th>
               <th className="py-1.5 pr-3 font-medium">Pallets plan</th>
               <th className="py-1.5 pr-3 font-medium">Cajas plan</th>
+              <th className="py-1.5 pr-3 font-medium">Cajas 20kg plan</th>
               <th className="py-1.5 pr-3 font-medium">Cajas producidas</th>
               <th className="py-1.5 pr-3 font-medium">Pallets producidos</th>
               <th className="py-1.5 pr-3 font-medium">Faltante/Sobrante cajas</th>
@@ -559,6 +589,7 @@ function ResumenGlobalPorReferencia({
                 <td className="py-1.5 pr-3 pl-4 font-medium text-gray-900">{f.ref}</td>
                 <td className="py-1.5 pr-3">{f.palletsPlan.toLocaleString('es', { maximumFractionDigits: 2 })}</td>
                 <td className="py-1.5 pr-3">{f.cajasPlan.toLocaleString('es')}</td>
+                <td className="py-1.5 pr-3">{f.cajas20kgPlan.toLocaleString('es', { maximumFractionDigits: 2 })}</td>
                 <td className="py-1.5 pr-3">{f.cajasProducidas.toLocaleString('es')}</td>
                 <td className="py-1.5 pr-3 text-gray-500">
                   {f.palletsProducidos !== null ? f.palletsProducidos.toFixed(2) : '—'}
@@ -581,6 +612,7 @@ function ResumenGlobalPorReferencia({
               <td className="py-1.5 pr-3 pl-4">Total</td>
               <td className="py-1.5 pr-3">{totalPalletsPlan.toLocaleString('es', { maximumFractionDigits: 2 })}</td>
               <td className="py-1.5 pr-3">{totalCajasPlan.toLocaleString('es')}</td>
+              <td className="py-1.5 pr-3">{totalCajas20kgPlan.toLocaleString('es', { maximumFractionDigits: 2 })}</td>
               <td className="py-1.5 pr-3">{totalCajasProducidas.toLocaleString('es')}</td>
               <td className="py-1.5 pr-3">{totalPalletsProducidos.toLocaleString('es', { maximumFractionDigits: 2 })}</td>
               <td className={`py-1.5 pr-3 ${totalFaltanteCajas > 0 ? 'text-red-600' : 'text-banex-700'}`}>
@@ -603,6 +635,10 @@ function ResumenGlobalPorReferencia({
               <dd className="text-right">{f.palletsPlan.toLocaleString('es', { maximumFractionDigits: 2 })}</dd>
               <dt className="text-gray-500">Cajas plan</dt>
               <dd className="text-right text-gray-500">{f.cajasPlan.toLocaleString('es')}</dd>
+              <dt className="text-gray-500">Cajas 20kg plan</dt>
+              <dd className="text-right text-gray-500">
+                {f.cajas20kgPlan.toLocaleString('es', { maximumFractionDigits: 2 })}
+              </dd>
               <dt className="text-gray-500">Cajas producidas</dt>
               <dd className="text-right">{f.cajasProducidas.toLocaleString('es')}</dd>
               <dt className="text-gray-500">Pallets producidos</dt>
@@ -633,6 +669,10 @@ function ResumenGlobalPorReferencia({
             </dd>
             <dt className="text-gray-500">Cajas plan</dt>
             <dd className="text-right font-medium text-banex-800">{totalCajasPlan.toLocaleString('es')}</dd>
+            <dt className="text-gray-500">Cajas 20kg plan</dt>
+            <dd className="text-right font-medium text-banex-800">
+              {totalCajas20kgPlan.toLocaleString('es', { maximumFractionDigits: 2 })}
+            </dd>
             <dt className="text-gray-500">Cajas producidas</dt>
             <dd className="text-right font-medium text-banex-800">{totalCajasProducidas.toLocaleString('es')}</dd>
             <dt className="text-gray-500">Pallets producidos</dt>

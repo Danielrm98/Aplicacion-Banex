@@ -111,6 +111,7 @@ export interface FilaResumenSemanalImportada {
   referencia: string
   pallets: number
   cajas: number
+  cajas20kg: number
 }
 
 export interface ResumenSemanalImportado {
@@ -280,7 +281,13 @@ function intentarHoja(
         if (!cm.referencia) continue
         const pallets = valorNumero(sheet.getCell(filaIdx, cm.col).value)
         if (pallets === null) continue
-        filasResumen.push({ finca, referencia: cm.referencia.marca, pallets, cajas: Math.round(pallets * cm.referencia.cajas_pallet) })
+        filasResumen.push({
+          finca,
+          referencia: cm.referencia.marca,
+          pallets,
+          cajas: Math.round(pallets * cm.referencia.cajas_pallet),
+          cajas20kg: Math.round(pallets * cm.referencia.cajas_pallet * cm.referencia.factor_conversion * 100) / 100,
+        })
       }
     }
 
@@ -422,11 +429,17 @@ async function guardarResumenSemanal(
     for (const nuevo of nuevos ?? []) planIdDe.set(nuevo.finca, nuevo.id)
   }
 
-  const itemsUpsert: { plan_id: string; referencia: string; pallets_plan: number; cajas_plan: number }[] = []
+  const itemsUpsert: { plan_id: string; referencia: string; pallets_plan: number; cajas_plan: number; cajas_20kg_plan: number }[] = []
   for (const f of resumen.filas) {
     const planId = planIdDe.get(f.finca)
     if (!planId) continue
-    itemsUpsert.push({ plan_id: planId, referencia: f.referencia, pallets_plan: f.pallets, cajas_plan: f.cajas })
+    itemsUpsert.push({
+      plan_id: planId,
+      referencia: f.referencia,
+      pallets_plan: f.pallets,
+      cajas_plan: f.cajas,
+      cajas_20kg_plan: f.cajas20kg,
+    })
   }
   onProgreso?.(`Guardando ${itemsUpsert.length} línea(s) de Plan general...`)
   for (const lote of enLotes(itemsUpsert, 500)) {

@@ -726,6 +726,7 @@ create table public.plan_items (
   referencia text not null references public.referencias (marca),
   pallets_plan numeric not null check (pallets_plan >= 0),
   cajas_plan integer not null check (cajas_plan >= 0),
+  cajas_20kg_plan numeric not null check (cajas_20kg_plan >= 0),
   created_at timestamptz not null default now(),
   unique (plan_id, referencia)
 );

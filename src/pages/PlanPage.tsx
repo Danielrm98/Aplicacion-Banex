@@ -11,9 +11,18 @@ import { fechaLocalHoy } from '../lib/fechaLocal'
 import { puedeEscribir, usePerfil } from '../lib/usePerfil'
 import { useDraftState } from '../lib/useDraftState'
 import type { PlanItem } from '../types/plan'
+import type { Referencia } from '../types/produccion'
 import SectionHeading from '../components/SectionHeading'
 
 const SEMANAS = Array.from({ length: 53 }, (_, i) => i + 1)
+
+// Cajas equivalentes de 20kg de una meta en pallets, con el mismo criterio
+// (cajas/pallet × factor de conversión de la referencia) que ya usa
+// Registrar para la producción real.
+function cajas20kgDe(pallets: number, cat: Referencia | null): number {
+  if (!cat) return 0
+  return Math.round(pallets * cat.cajas_pallet * cat.factor_conversion * 100) / 100
+}
 
 export default function PlanPage() {
   const { fincas: todasLasFincas } = useFincas()
@@ -111,7 +120,9 @@ export default function PlanPage() {
     pendientes.forEach((referencia) => agregandoAutoRef.current.add(referencia))
     supabase
       .from('plan_items')
-      .insert(pendientes.map((referencia) => ({ plan_id: plan.id, referencia, pallets_plan: 0, cajas_plan: 0 })))
+      .insert(
+        pendientes.map((referencia) => ({ plan_id: plan.id, referencia, pallets_plan: 0, cajas_plan: 0, cajas_20kg_plan: 0 })),
+      )
       .then(({ error }) => {
         pendientes.forEach((referencia) => agregandoAutoRef.current.delete(referencia))
         if (!error) refetch()
@@ -121,6 +132,7 @@ export default function PlanPage() {
 
   const totalPalletsPlan = plan?.items.reduce((sum, it) => sum + it.pallets_plan, 0) ?? 0
   const totalCajasPlan = plan?.items.reduce((sum, it) => sum + it.cajas_plan, 0) ?? 0
+  const totalCajas20kgPlan = plan?.items.reduce((sum, it) => sum + it.cajas_20kg_plan, 0) ?? 0
   const totalCajasProducidas = plan?.items.reduce((sum, it) => sum + (producidoMap.get(it.referencia) ?? 0), 0) ?? 0
   const totalPalletsProducidos =
     plan?.items.reduce((sum, it) => {
@@ -227,6 +239,7 @@ export default function PlanPage() {
                   <th className="py-1.5 pr-3 font-medium">Referencia</th>
                   <th className="py-1.5 pr-3 font-medium">Pallets plan</th>
                   <th className="py-1.5 pr-3 font-medium">Cajas plan</th>
+                  <th className="py-1.5 pr-3 font-medium">Cajas 20kg plan</th>
                   <th className="py-1.5 pr-3 font-medium">Cajas producidas</th>
                   <th className="py-1.5 pr-3 font-medium">Pallets producidos</th>
                   <th className="py-1.5 pr-3 font-medium">Faltante/Sobrante cajas</th>
@@ -239,7 +252,7 @@ export default function PlanPage() {
                   <PlanItemRow
                     key={item.id}
                     item={item}
-                    cajasPallet={catalogoDe(item.referencia)?.cajas_pallet ?? null}
+                    cat={catalogoDe(item.referencia)}
                     cajasProducidas={producidoMap.get(item.referencia) ?? 0}
                     escritura={escritura}
                     onChanged={refetch}
@@ -247,7 +260,7 @@ export default function PlanPage() {
                 ))}
                 {plan.items.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="py-6 text-center text-sm text-gray-500">
+                    <td colSpan={9} className="py-6 text-center text-sm text-gray-500">
                       Este plan todavía no tiene referencias. Agrega una abajo.
                     </td>
                   </tr>
@@ -259,6 +272,7 @@ export default function PlanPage() {
                     <td className="py-1.5 pr-3">Total</td>
                     <td className="py-1.5 pr-3">{totalPalletsPlan.toLocaleString('es', { maximumFractionDigits: 2 })}</td>
                     <td className="py-1.5 pr-3">{totalCajasPlan.toLocaleString('es')}</td>
+                    <td className="py-1.5 pr-3">{totalCajas20kgPlan.toLocaleString('es', { maximumFractionDigits: 2 })}</td>
                     <td className="py-1.5 pr-3">{totalCajasProducidas.toLocaleString('es')}</td>
                     <td className="py-1.5 pr-3">
                       {totalPalletsProducidos.toLocaleString('es', { maximumFractionDigits: 2 })}
@@ -289,7 +303,7 @@ export default function PlanPage() {
                   <PlanItemCard
                     key={item.id}
                     item={item}
-                    cajasPallet={catalogoDe(item.referencia)?.cajas_pallet ?? null}
+                    cat={catalogoDe(item.referencia)}
                     cajasProducidas={producidoMap.get(item.referencia) ?? 0}
                     escritura={escritura}
                     onChanged={refetch}
@@ -304,6 +318,10 @@ export default function PlanPage() {
                     </dd>
                     <dt className="text-gray-500">Cajas plan</dt>
                     <dd className="text-right font-medium text-banex-800">{totalCajasPlan.toLocaleString('es')}</dd>
+                    <dt className="text-gray-500">Cajas 20kg plan</dt>
+                    <dd className="text-right font-medium text-banex-800">
+                      {totalCajas20kgPlan.toLocaleString('es', { maximumFractionDigits: 2 })}
+                    </dd>
                     <dt className="text-gray-500">Cajas producidas</dt>
                     <dd className="text-right font-medium text-banex-800">
                       {totalCajasProducidas.toLocaleString('es')}
@@ -354,13 +372,13 @@ export default function PlanPage() {
 
 function PlanItemRow({
   item,
-  cajasPallet,
+  cat,
   cajasProducidas,
   escritura,
   onChanged,
 }: {
   item: PlanItem
-  cajasPallet: number | null
+  cat: Referencia | null
   cajasProducidas: number
   escritura: boolean
   onChanged: () => void
@@ -369,6 +387,7 @@ function PlanItemRow({
   const [draftPallets, setDraftPallets] = useState(item.pallets_plan)
   const [busy, setBusy] = useState(false)
 
+  const cajasPallet = cat?.cajas_pallet ?? null
   const palletsProducidos = cajasPallet ? cajasProducidas / cajasPallet : null
   const faltanteCajas = item.cajas_plan - cajasProducidas
   const faltantePallets = cajasPallet ? item.pallets_plan - cajasProducidas / cajasPallet : null
@@ -378,7 +397,7 @@ function PlanItemRow({
     const cajasCalculadas = cajasPallet ? Math.round(draftPallets * cajasPallet) : 0
     const { error } = await supabase
       .from('plan_items')
-      .update({ pallets_plan: draftPallets, cajas_plan: cajasCalculadas })
+      .update({ pallets_plan: draftPallets, cajas_plan: cajasCalculadas, cajas_20kg_plan: cajas20kgDe(draftPallets, cat) })
       .eq('id', item.id)
     setBusy(false)
     if (error) {
@@ -424,6 +443,9 @@ function PlanItemRow({
             ? Math.round(draftPallets * cajasPallet)
             : '—'
           : item.cajas_plan}
+      </td>
+      <td className="py-1.5 pr-3 text-gray-500">
+        {editing ? (cat ? cajas20kgDe(draftPallets, cat).toFixed(2) : '—') : item.cajas_20kg_plan.toFixed(2)}
       </td>
       <td className="py-1.5 pr-3">{cajasProducidas}</td>
       <td className="py-1.5 pr-3 text-gray-500">{palletsProducidos !== null ? palletsProducidos.toFixed(2) : '—'}</td>
@@ -478,13 +500,13 @@ function PlanItemRow({
 
 function PlanItemCard({
   item,
-  cajasPallet,
+  cat,
   cajasProducidas,
   escritura,
   onChanged,
 }: {
   item: PlanItem
-  cajasPallet: number | null
+  cat: Referencia | null
   cajasProducidas: number
   escritura: boolean
   onChanged: () => void
@@ -493,17 +515,19 @@ function PlanItemCard({
   const [draftPallets, setDraftPallets] = useState(item.pallets_plan)
   const [busy, setBusy] = useState(false)
 
+  const cajasPallet = cat?.cajas_pallet ?? null
   const palletsProducidos = cajasPallet ? cajasProducidas / cajasPallet : null
   const faltanteCajas = item.cajas_plan - cajasProducidas
   const faltantePallets = cajasPallet ? item.pallets_plan - cajasProducidas / cajasPallet : null
   const cajasPlanMostrado = editing ? (cajasPallet ? Math.round(draftPallets * cajasPallet) : null) : item.cajas_plan
+  const cajas20kgMostrado = editing ? (cat ? cajas20kgDe(draftPallets, cat) : null) : item.cajas_20kg_plan
 
   async function save() {
     setBusy(true)
     const cajasCalculadas = cajasPallet ? Math.round(draftPallets * cajasPallet) : 0
     const { error } = await supabase
       .from('plan_items')
-      .update({ pallets_plan: draftPallets, cajas_plan: cajasCalculadas })
+      .update({ pallets_plan: draftPallets, cajas_plan: cajasCalculadas, cajas_20kg_plan: cajas20kgDe(draftPallets, cat) })
       .eq('id', item.id)
     setBusy(false)
     if (error) {
@@ -591,6 +615,9 @@ function PlanItemCard({
         <dt className="text-gray-500">Cajas plan</dt>
         <dd className="text-right text-gray-500">{cajasPlanMostrado ?? '—'}</dd>
 
+        <dt className="text-gray-500">Cajas 20kg plan</dt>
+        <dd className="text-right text-gray-500">{cajas20kgMostrado !== null ? cajas20kgMostrado.toFixed(2) : '—'}</dd>
+
         <dt className="text-gray-500">Cajas producidas</dt>
         <dd className="text-right">{cajasProducidas}</dd>
 
@@ -635,6 +662,7 @@ function AddPlanItemForm({
 
   const catalogo = referencias.find((r) => r.marca === referencia.trim().toUpperCase())
   const cajasCalculadas = catalogo ? Math.round(palletsPlan * catalogo.cajas_pallet) : null
+  const cajas20kgCalculadas = catalogo ? cajas20kgDe(palletsPlan, catalogo) : null
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
@@ -657,6 +685,7 @@ function AddPlanItemForm({
       referencia: marca,
       pallets_plan: palletsPlan,
       cajas_plan: Math.round(palletsPlan * ref.cajas_pallet),
+      cajas_20kg_plan: cajas20kgDe(palletsPlan, ref),
     })
     setSaving(false)
 
@@ -700,6 +729,14 @@ function AddPlanItemForm({
             type="text"
             disabled
             value={cajasCalculadas ?? '—'}
+            className="w-28 rounded-lg border border-gray-200 bg-gray-100 px-3 py-2 text-sm text-gray-500"
+          />
+        </Field>
+        <Field label="Cajas 20kg meta (calculado)">
+          <input
+            type="text"
+            disabled
+            value={cajas20kgCalculadas !== null ? cajas20kgCalculadas.toFixed(2) : '—'}
             className="w-28 rounded-lg border border-gray-200 bg-gray-100 px-3 py-2 text-sm text-gray-500"
           />
         </Field>
