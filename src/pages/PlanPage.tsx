@@ -68,6 +68,16 @@ export default function PlanPage() {
     return map
   }, [registros, anio])
 
+  const producido20kgMap = useMemo(() => {
+    const delAnio = registros.filter((r) => r.fecha.slice(0, 4) === String(anio))
+    const filas = flattenItems(delAnio)
+    const map = new Map<string, number>()
+    for (const f of filas) {
+      map.set(f.referencia, (map.get(f.referencia) ?? 0) + f.cajas_20kg)
+    }
+    return map
+  }, [registros, anio])
+
   function catalogoDe(marca: string) {
     return referencias.find((r) => r.marca === marca) ?? null
   }
@@ -134,6 +144,7 @@ export default function PlanPage() {
   const totalCajasPlan = plan?.items.reduce((sum, it) => sum + it.cajas_plan, 0) ?? 0
   const totalCajas20kgPlan = plan?.items.reduce((sum, it) => sum + (it.cajas_20kg_plan ?? 0), 0) ?? 0
   const totalCajasProducidas = plan?.items.reduce((sum, it) => sum + (producidoMap.get(it.referencia) ?? 0), 0) ?? 0
+  const totalCajas20kgProducidas = plan?.items.reduce((sum, it) => sum + (producido20kgMap.get(it.referencia) ?? 0), 0) ?? 0
   const totalPalletsProducidos =
     plan?.items.reduce((sum, it) => {
       const cajasPallet = catalogoDe(it.referencia)?.cajas_pallet ?? null
@@ -141,6 +152,7 @@ export default function PlanPage() {
       return sum + (cajasPallet ? cajasProducidas / cajasPallet : 0)
     }, 0) ?? 0
   const totalFaltanteCajas = totalCajasPlan - totalCajasProducidas
+  const totalFaltanteCajas20kg = totalCajas20kgPlan - totalCajas20kgProducidas
   const totalFaltantePallets = totalPalletsPlan - totalPalletsProducidos
 
   return (
@@ -241,8 +253,10 @@ export default function PlanPage() {
                   <th className="py-1.5 pr-3 font-medium">Cajas plan</th>
                   <th className="py-1.5 pr-3 font-medium">Cajas 20kg plan</th>
                   <th className="py-1.5 pr-3 font-medium">Cajas producidas</th>
+                  <th className="py-1.5 pr-3 font-medium">Cajas 20kg producidas</th>
                   <th className="py-1.5 pr-3 font-medium">Pallets producidos</th>
                   <th className="py-1.5 pr-3 font-medium">Faltante/Sobrante cajas</th>
+                  <th className="py-1.5 pr-3 font-medium">Faltante/Sobrante cajas 20kg</th>
                   <th className="py-1.5 pr-3 font-medium">Faltante/Sobrante pallets</th>
                   <th className="py-1.5 pr-3 font-medium"></th>
                 </tr>
@@ -254,13 +268,14 @@ export default function PlanPage() {
                     item={item}
                     cat={catalogoDe(item.referencia)}
                     cajasProducidas={producidoMap.get(item.referencia) ?? 0}
+                    cajas20kgProducidas={producido20kgMap.get(item.referencia) ?? 0}
                     escritura={escritura}
                     onChanged={refetch}
                   />
                 ))}
                 {plan.items.length === 0 && (
                   <tr>
-                    <td colSpan={9} className="py-6 text-center text-sm text-gray-500">
+                    <td colSpan={11} className="py-6 text-center text-sm text-gray-500">
                       Este plan todavía no tiene referencias. Agrega una abajo.
                     </td>
                   </tr>
@@ -275,10 +290,18 @@ export default function PlanPage() {
                     <td className="py-1.5 pr-3">{totalCajas20kgPlan.toLocaleString('es', { maximumFractionDigits: 2 })}</td>
                     <td className="py-1.5 pr-3">{totalCajasProducidas.toLocaleString('es')}</td>
                     <td className="py-1.5 pr-3">
+                      {totalCajas20kgProducidas.toLocaleString('es', { maximumFractionDigits: 2 })}
+                    </td>
+                    <td className="py-1.5 pr-3">
                       {totalPalletsProducidos.toLocaleString('es', { maximumFractionDigits: 2 })}
                     </td>
                     <td className={`py-1.5 pr-3 ${totalFaltanteCajas > 0 ? 'text-red-600' : 'text-banex-700'}`}>
                       {totalFaltanteCajas > 0 ? `Faltan ${totalFaltanteCajas}` : `Cumplido (+${-totalFaltanteCajas})`}
+                    </td>
+                    <td className={`py-1.5 pr-3 ${totalFaltanteCajas20kg > 0 ? 'text-red-600' : 'text-banex-700'}`}>
+                      {totalFaltanteCajas20kg > 0
+                        ? `Faltan ${totalFaltanteCajas20kg.toFixed(2)}`
+                        : `Cumplido (+${(-totalFaltanteCajas20kg).toFixed(2)})`}
                     </td>
                     <td className={`py-1.5 pr-3 ${totalFaltantePallets > 0 ? 'text-red-600' : 'text-banex-700'}`}>
                       {totalFaltantePallets > 0
@@ -305,6 +328,7 @@ export default function PlanPage() {
                     item={item}
                     cat={catalogoDe(item.referencia)}
                     cajasProducidas={producidoMap.get(item.referencia) ?? 0}
+                    cajas20kgProducidas={producido20kgMap.get(item.referencia) ?? 0}
                     escritura={escritura}
                     onChanged={refetch}
                   />
@@ -326,6 +350,10 @@ export default function PlanPage() {
                     <dd className="text-right font-medium text-banex-800">
                       {totalCajasProducidas.toLocaleString('es')}
                     </dd>
+                    <dt className="text-gray-500">Cajas 20kg producidas</dt>
+                    <dd className="text-right font-medium text-banex-800">
+                      {totalCajas20kgProducidas.toLocaleString('es', { maximumFractionDigits: 2 })}
+                    </dd>
                     <dt className="text-gray-500">Pallets producidos</dt>
                     <dd className="text-right font-medium text-banex-800">
                       {totalPalletsProducidos.toLocaleString('es', { maximumFractionDigits: 2 })}
@@ -333,6 +361,12 @@ export default function PlanPage() {
                     <dt className="text-gray-500">Faltante/Sobrante cajas</dt>
                     <dd className={`text-right font-medium ${totalFaltanteCajas > 0 ? 'text-red-600' : 'text-banex-700'}`}>
                       {totalFaltanteCajas > 0 ? `Faltan ${totalFaltanteCajas}` : `Cumplido (+${-totalFaltanteCajas})`}
+                    </dd>
+                    <dt className="text-gray-500">Faltante/Sobrante cajas 20kg</dt>
+                    <dd className={`text-right font-medium ${totalFaltanteCajas20kg > 0 ? 'text-red-600' : 'text-banex-700'}`}>
+                      {totalFaltanteCajas20kg > 0
+                        ? `Faltan ${totalFaltanteCajas20kg.toFixed(2)}`
+                        : `Cumplido (+${(-totalFaltanteCajas20kg).toFixed(2)})`}
                     </dd>
                     <dt className="text-gray-500">Faltante/Sobrante pallets</dt>
                     <dd className={`text-right font-medium ${totalFaltantePallets > 0 ? 'text-red-600' : 'text-banex-700'}`}>
@@ -374,12 +408,14 @@ function PlanItemRow({
   item,
   cat,
   cajasProducidas,
+  cajas20kgProducidas,
   escritura,
   onChanged,
 }: {
   item: PlanItem
   cat: Referencia | null
   cajasProducidas: number
+  cajas20kgProducidas: number
   escritura: boolean
   onChanged: () => void
 }) {
@@ -390,6 +426,7 @@ function PlanItemRow({
   const cajasPallet = cat?.cajas_pallet ?? null
   const palletsProducidos = cajasPallet ? cajasProducidas / cajasPallet : null
   const faltanteCajas = item.cajas_plan - cajasProducidas
+  const faltanteCajas20kg = (item.cajas_20kg_plan ?? 0) - cajas20kgProducidas
   const faltantePallets = cajasPallet ? item.pallets_plan - cajasProducidas / cajasPallet : null
 
   async function save() {
@@ -448,9 +485,13 @@ function PlanItemRow({
         {editing ? (cat ? cajas20kgDe(draftPallets, cat).toFixed(2) : '—') : (item.cajas_20kg_plan ?? 0).toFixed(2)}
       </td>
       <td className="py-1.5 pr-3">{cajasProducidas}</td>
+      <td className="py-1.5 pr-3">{cajas20kgProducidas.toFixed(2)}</td>
       <td className="py-1.5 pr-3 text-gray-500">{palletsProducidos !== null ? palletsProducidos.toFixed(2) : '—'}</td>
       <td className={`py-1.5 pr-3 font-medium ${faltanteCajas > 0 ? 'text-red-600' : 'text-banex-700'}`}>
         {faltanteCajas > 0 ? `Faltan ${faltanteCajas}` : `Cumplido (+${-faltanteCajas})`}
+      </td>
+      <td className={`py-1.5 pr-3 font-medium ${faltanteCajas20kg > 0 ? 'text-red-600' : 'text-banex-700'}`}>
+        {faltanteCajas20kg > 0 ? `Faltan ${faltanteCajas20kg.toFixed(2)}` : `Cumplido (+${(-faltanteCajas20kg).toFixed(2)})`}
       </td>
       <td className={`py-1.5 pr-3 font-medium ${faltantePallets !== null && faltantePallets > 0 ? 'text-red-600' : 'text-banex-700'}`}>
         {faltantePallets === null ? '—' : faltantePallets > 0 ? `Faltan ${faltantePallets.toFixed(2)}` : `Cumplido (+${(-faltantePallets).toFixed(2)})`}
@@ -502,12 +543,14 @@ function PlanItemCard({
   item,
   cat,
   cajasProducidas,
+  cajas20kgProducidas,
   escritura,
   onChanged,
 }: {
   item: PlanItem
   cat: Referencia | null
   cajasProducidas: number
+  cajas20kgProducidas: number
   escritura: boolean
   onChanged: () => void
 }) {
@@ -518,6 +561,7 @@ function PlanItemCard({
   const cajasPallet = cat?.cajas_pallet ?? null
   const palletsProducidos = cajasPallet ? cajasProducidas / cajasPallet : null
   const faltanteCajas = item.cajas_plan - cajasProducidas
+  const faltanteCajas20kg = (item.cajas_20kg_plan ?? 0) - cajas20kgProducidas
   const faltantePallets = cajasPallet ? item.pallets_plan - cajasProducidas / cajasPallet : null
   const cajasPlanMostrado = editing ? (cajasPallet ? Math.round(draftPallets * cajasPallet) : null) : item.cajas_plan
   const cajas20kgMostrado = editing ? (cat ? cajas20kgDe(draftPallets, cat) : null) : (item.cajas_20kg_plan ?? 0)
@@ -621,12 +665,20 @@ function PlanItemCard({
         <dt className="text-gray-500">Cajas producidas</dt>
         <dd className="text-right">{cajasProducidas}</dd>
 
+        <dt className="text-gray-500">Cajas 20kg producidas</dt>
+        <dd className="text-right">{cajas20kgProducidas.toFixed(2)}</dd>
+
         <dt className="text-gray-500">Pallets producidos</dt>
         <dd className="text-right text-gray-500">{palletsProducidos !== null ? palletsProducidos.toFixed(2) : '—'}</dd>
 
         <dt className="text-gray-500">Faltante/Sobrante cajas</dt>
         <dd className={`text-right font-medium ${faltanteCajas > 0 ? 'text-red-600' : 'text-banex-700'}`}>
           {faltanteCajas > 0 ? `Faltan ${faltanteCajas}` : `Cumplido (+${-faltanteCajas})`}
+        </dd>
+
+        <dt className="text-gray-500">Faltante/Sobrante cajas 20kg</dt>
+        <dd className={`text-right font-medium ${faltanteCajas20kg > 0 ? 'text-red-600' : 'text-banex-700'}`}>
+          {faltanteCajas20kg > 0 ? `Faltan ${faltanteCajas20kg.toFixed(2)}` : `Cumplido (+${(-faltanteCajas20kg).toFixed(2)})`}
         </dd>
 
         <dt className="text-gray-500">Faltante/Sobrante pallets</dt>

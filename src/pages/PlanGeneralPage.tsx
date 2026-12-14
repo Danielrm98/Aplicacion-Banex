@@ -242,6 +242,15 @@ function PlanSemanalTab() {
     }
     return map
   }, [produccionesSemana, anio])
+  const producido20kgPorReferencia = useMemo(() => {
+    const delAnio = produccionesSemana.filter((r) => r.fecha.slice(0, 4) === String(anio))
+    const filas = flattenItems(delAnio)
+    const map = new Map<string, number>()
+    for (const f of filas) {
+      map.set(f.referencia, (map.get(f.referencia) ?? 0) + f.cajas_20kg)
+    }
+    return map
+  }, [produccionesSemana, anio])
 
   function agregarColumna(e: FormEvent) {
     e.preventDefault()
@@ -479,6 +488,7 @@ function PlanSemanalTab() {
               totalColumnaCajas20kg={totalColumnaCajas20kg}
               totalColumnaPallets={totalColumnaPallets}
               producidoPorReferencia={producidoPorReferencia}
+              producido20kgPorReferencia={producido20kgPorReferencia}
             />
           )}
 
@@ -524,6 +534,7 @@ function ResumenGlobalPorReferencia({
   totalColumnaCajas20kg,
   totalColumnaPallets,
   producidoPorReferencia,
+  producido20kgPorReferencia,
 }: {
   columnas: string[]
   catalogoDe: (marca: string) => Referencia | null
@@ -531,6 +542,7 @@ function ResumenGlobalPorReferencia({
   totalColumnaCajas20kg: (referencia: string) => number
   totalColumnaPallets: (referencia: string) => number
   producidoPorReferencia: Map<string, number>
+  producido20kgPorReferencia: Map<string, number>
 }) {
   const filas = columnas.map((ref) => {
     const cat = catalogoDe(ref)
@@ -538,6 +550,7 @@ function ResumenGlobalPorReferencia({
     const cajas20kgPlan = totalColumnaCajas20kg(ref)
     const palletsPlan = totalColumnaPallets(ref)
     const cajasProducidas = producidoPorReferencia.get(ref) ?? 0
+    const cajas20kgProducidas = producido20kgPorReferencia.get(ref) ?? 0
     const palletsProducidos = cat && cat.cajas_pallet > 0 ? cajasProducidas / cat.cajas_pallet : null
     return {
       ref,
@@ -545,8 +558,10 @@ function ResumenGlobalPorReferencia({
       cajas20kgPlan,
       palletsPlan,
       cajasProducidas,
+      cajas20kgProducidas,
       palletsProducidos,
       faltanteCajas: cajasPlan - cajasProducidas,
+      faltanteCajas20kg: cajas20kgPlan - cajas20kgProducidas,
       faltantePallets: palletsProducidos !== null ? palletsPlan - palletsProducidos : null,
     }
   })
@@ -555,8 +570,10 @@ function ResumenGlobalPorReferencia({
   const totalCajas20kgPlan = filas.reduce((sum, f) => sum + f.cajas20kgPlan, 0)
   const totalPalletsPlan = filas.reduce((sum, f) => sum + f.palletsPlan, 0)
   const totalCajasProducidas = filas.reduce((sum, f) => sum + f.cajasProducidas, 0)
+  const totalCajas20kgProducidas = filas.reduce((sum, f) => sum + f.cajas20kgProducidas, 0)
   const totalPalletsProducidos = filas.reduce((sum, f) => sum + (f.palletsProducidos ?? 0), 0)
   const totalFaltanteCajas = totalCajasPlan - totalCajasProducidas
+  const totalFaltanteCajas20kg = totalCajas20kgPlan - totalCajas20kgProducidas
   const totalFaltantePallets = totalPalletsPlan - totalPalletsProducidos
 
   function textoFaltante(valor: number, decimales: number) {
@@ -579,8 +596,10 @@ function ResumenGlobalPorReferencia({
               <th className="py-1.5 pr-3 font-medium">Cajas plan</th>
               <th className="py-1.5 pr-3 font-medium">Cajas 20kg plan</th>
               <th className="py-1.5 pr-3 font-medium">Cajas producidas</th>
+              <th className="py-1.5 pr-3 font-medium">Cajas 20kg producidas</th>
               <th className="py-1.5 pr-3 font-medium">Pallets producidos</th>
               <th className="py-1.5 pr-3 font-medium">Faltante/Sobrante cajas</th>
+              <th className="py-1.5 pr-3 font-medium">Faltante/Sobrante cajas 20kg</th>
               <th className="py-1.5 pr-3 font-medium">Faltante/Sobrante pallets</th>
             </tr>
           </thead>
@@ -592,11 +611,15 @@ function ResumenGlobalPorReferencia({
                 <td className="py-1.5 pr-3">{f.cajasPlan.toLocaleString('es')}</td>
                 <td className="py-1.5 pr-3">{f.cajas20kgPlan.toLocaleString('es', { maximumFractionDigits: 2 })}</td>
                 <td className="py-1.5 pr-3">{f.cajasProducidas.toLocaleString('es')}</td>
+                <td className="py-1.5 pr-3">{f.cajas20kgProducidas.toLocaleString('es', { maximumFractionDigits: 2 })}</td>
                 <td className="py-1.5 pr-3 text-gray-500">
                   {f.palletsProducidos !== null ? f.palletsProducidos.toFixed(2) : '—'}
                 </td>
                 <td className={`py-1.5 pr-3 font-medium ${f.faltanteCajas > 0 ? 'text-red-600' : 'text-banex-700'}`}>
                   {textoFaltante(f.faltanteCajas, 0)}
+                </td>
+                <td className={`py-1.5 pr-3 font-medium ${f.faltanteCajas20kg > 0 ? 'text-red-600' : 'text-banex-700'}`}>
+                  {textoFaltante(f.faltanteCajas20kg, 2)}
                 </td>
                 <td
                   className={`py-1.5 pr-3 font-medium ${
@@ -615,9 +638,13 @@ function ResumenGlobalPorReferencia({
               <td className="py-1.5 pr-3">{totalCajasPlan.toLocaleString('es')}</td>
               <td className="py-1.5 pr-3">{totalCajas20kgPlan.toLocaleString('es', { maximumFractionDigits: 2 })}</td>
               <td className="py-1.5 pr-3">{totalCajasProducidas.toLocaleString('es')}</td>
+              <td className="py-1.5 pr-3">{totalCajas20kgProducidas.toLocaleString('es', { maximumFractionDigits: 2 })}</td>
               <td className="py-1.5 pr-3">{totalPalletsProducidos.toLocaleString('es', { maximumFractionDigits: 2 })}</td>
               <td className={`py-1.5 pr-3 ${totalFaltanteCajas > 0 ? 'text-red-600' : 'text-banex-700'}`}>
                 {textoFaltante(totalFaltanteCajas, 0)}
+              </td>
+              <td className={`py-1.5 pr-3 ${totalFaltanteCajas20kg > 0 ? 'text-red-600' : 'text-banex-700'}`}>
+                {textoFaltante(totalFaltanteCajas20kg, 2)}
               </td>
               <td className={`py-1.5 pr-3 ${totalFaltantePallets > 0 ? 'text-red-600' : 'text-banex-700'}`}>
                 {textoFaltante(totalFaltantePallets, 2)}
@@ -642,6 +669,8 @@ function ResumenGlobalPorReferencia({
               </dd>
               <dt className="text-gray-500">Cajas producidas</dt>
               <dd className="text-right">{f.cajasProducidas.toLocaleString('es')}</dd>
+              <dt className="text-gray-500">Cajas 20kg producidas</dt>
+              <dd className="text-right">{f.cajas20kgProducidas.toLocaleString('es', { maximumFractionDigits: 2 })}</dd>
               <dt className="text-gray-500">Pallets producidos</dt>
               <dd className="text-right text-gray-500">
                 {f.palletsProducidos !== null ? f.palletsProducidos.toFixed(2) : '—'}
@@ -649,6 +678,10 @@ function ResumenGlobalPorReferencia({
               <dt className="text-gray-500">Faltante/Sobrante cajas</dt>
               <dd className={`text-right font-medium ${f.faltanteCajas > 0 ? 'text-red-600' : 'text-banex-700'}`}>
                 {textoFaltante(f.faltanteCajas, 0)}
+              </dd>
+              <dt className="text-gray-500">Faltante/Sobrante cajas 20kg</dt>
+              <dd className={`text-right font-medium ${f.faltanteCajas20kg > 0 ? 'text-red-600' : 'text-banex-700'}`}>
+                {textoFaltante(f.faltanteCajas20kg, 2)}
               </dd>
               <dt className="text-gray-500">Faltante/Sobrante pallets</dt>
               <dd
@@ -676,6 +709,10 @@ function ResumenGlobalPorReferencia({
             </dd>
             <dt className="text-gray-500">Cajas producidas</dt>
             <dd className="text-right font-medium text-banex-800">{totalCajasProducidas.toLocaleString('es')}</dd>
+            <dt className="text-gray-500">Cajas 20kg producidas</dt>
+            <dd className="text-right font-medium text-banex-800">
+              {totalCajas20kgProducidas.toLocaleString('es', { maximumFractionDigits: 2 })}
+            </dd>
             <dt className="text-gray-500">Pallets producidos</dt>
             <dd className="text-right font-medium text-banex-800">
               {totalPalletsProducidos.toLocaleString('es', { maximumFractionDigits: 2 })}
@@ -683,6 +720,10 @@ function ResumenGlobalPorReferencia({
             <dt className="text-gray-500">Faltante/Sobrante cajas</dt>
             <dd className={`text-right font-medium ${totalFaltanteCajas > 0 ? 'text-red-600' : 'text-banex-700'}`}>
               {textoFaltante(totalFaltanteCajas, 0)}
+            </dd>
+            <dt className="text-gray-500">Faltante/Sobrante cajas 20kg</dt>
+            <dd className={`text-right font-medium ${totalFaltanteCajas20kg > 0 ? 'text-red-600' : 'text-banex-700'}`}>
+              {textoFaltante(totalFaltanteCajas20kg, 2)}
             </dd>
             <dt className="text-gray-500">Faltante/Sobrante pallets</dt>
             <dd className={`text-right font-medium ${totalFaltantePallets > 0 ? 'text-red-600' : 'text-banex-700'}`}>
