@@ -11,6 +11,7 @@ import { BANEX_LOGO_URL } from '../lib/logo'
 import { useResumenGeneral, sumarRangoSemanas, type RacimosPorEdad } from '../lib/useResumenGeneral'
 import { usePresupuestoSemana } from '../lib/usePresupuestoSemana'
 import { usePlanCajas20kgPorSemana, sumarRangoPlanCajas20kg } from '../lib/usePlanCajas20kgPorSemana'
+import { useRechazosSemana, sumarRangoRechazos } from '../lib/useRechazosSemana'
 
 const SEMANAS_DISPONIBLES = Array.from({ length: 53 }, (_, i) => i + 1)
 
@@ -143,6 +144,7 @@ export default function HomePage() {
   const { resumen } = useResumenGeneral()
   const { filas: presupuesto } = usePresupuestoSemana()
   const { resumen: planSemanal } = usePlanCajas20kgPorSemana()
+  const { filas: rechazos } = useRechazosSemana()
   const navigate = useNavigate()
   const regresar = useRegresar()
   // La carpeta abierta de "Accesos rápidos" vive en la URL (?carpeta=...) en
@@ -229,15 +231,22 @@ export default function HomePage() {
       ? (rangoPlanProducido.cajas20kg / rangoPlanMeta.cajas20kgPlan) * 100
       : null
 
-  // "Cajas exportadas" = lo producido menos el rechazo por calidad y por
-  // manejo. Las dos tarjetas de rechazo todavía no tienen una fuente de
-  // datos real (ver sus notas abajo), así que por ahora el descuento es 0 y
-  // esta tarjeta muestra el total producido — en cuanto se capture el
-  // rechazo por cada motivo, restarlo aquí lo reflejará automáticamente.
-  const cajasRechazadasCalidad = 0
-  const cajasRechazadasManejo = 0
-  const cajasExportadasCajaACaja = rango ? rango.cajasCajaACaja - cajasRechazadasCalidad - cajasRechazadasManejo : null
-  const cajasExportadas20kg = rango ? rango.cajas20kg - cajasRechazadasCalidad - cajasRechazadasManejo : null
+  // Rechazo por calidad y por manejo, importado a Catálogo → Rechazos desde
+  // la hoja "BD Producción Diaria" (columnas "Cajas Rechazadas"/"Cajas
+  // Manejo"). Mientras no se haya importado ningún archivo, `rechazos`
+  // queda vacío y las tarjetas de rechazo muestran "Sin datos" en vez de un
+  // 0 que podría confundirse con "no hubo rechazo esta semana".
+  const hayDatosRechazo = rechazos.length > 0
+  const rechazoRango = sumarRangoRechazos(rechazos, anio, semanaDesde, semanaHasta, fincaFiltro)
+
+  // "Cajas exportadas" = lo producido menos ese rechazo. El de calidad y el
+  // de manejo ya vienen en caja a caja (como "Cajas Procesadas"); el de
+  // cajas 20kg se calcula aparte en la importación (Cajas 20kg Reales menos
+  // Cajas 20kg Exportadas), porque el factor de conversión es por marca.
+  const cajasExportadasCajaACaja = rango
+    ? rango.cajasCajaACaja - rechazoRango.cajasRechazadasCalidad - rechazoRango.cajasRechazadasManejo
+    : null
+  const cajasExportadas20kg = rango ? rango.cajas20kg - rechazoRango.cajas20kgRechazadas : null
 
   return (
     <div>
@@ -396,16 +405,22 @@ export default function HomePage() {
           </TarjetaKpi>
           <TarjetaKpi
             titulo="Rechazo por calidad"
-            valor={null}
-            nota="El campo existe en la base, pero Registrar todavía no lo captura en ningún formulario."
+            valor={hayDatosRechazo ? `${FORMATO_ENTERO.format(rechazoRango.cajasRechazadasCalidad)} cajas` : null}
+            detalle={hayDatosRechazo ? `Semanas ${semanaDesde}-${semanaHasta} · ${fincaFiltro ?? 'todas las fincas'}` : undefined}
+            nota="Falta importar el rechazo (Catálogo → Rechazos)."
           />
-          <TarjetaKpi titulo="Rechazo por manejo" valor={null} nota="Todavía no hay un dato de cajas de manejo en la app." />
+          <TarjetaKpi
+            titulo="Rechazo por manejo"
+            valor={hayDatosRechazo ? `${FORMATO_ENTERO.format(rechazoRango.cajasRechazadasManejo)} cajas` : null}
+            detalle={hayDatosRechazo ? `Semanas ${semanaDesde}-${semanaHasta} · ${fincaFiltro ?? 'todas las fincas'}` : undefined}
+            nota="Falta importar el rechazo (Catálogo → Rechazos)."
+          />
           <TarjetaKpi
             titulo="Cajas exportadas"
             valor={cajasExportadasCajaACaja !== null ? `${FORMATO_ENTERO.format(cajasExportadasCajaACaja)} cajas` : null}
             detalle={
               cajasExportadas20kg !== null
-                ? `${FORMATO_ENTERO.format(cajasExportadas20kg)} cajas de 20kg · producido menos rechazo por calidad y manejo (aún en 0, no se capturan todavía)`
+                ? `${FORMATO_ENTERO.format(cajasExportadas20kg)} cajas de 20kg${hayDatosRechazo ? '' : ' · sin descontar rechazo (falta importarlo en Catálogo → Rechazos)'}`
                 : undefined
             }
           />

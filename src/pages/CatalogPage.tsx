@@ -9,6 +9,7 @@ import { useLotes } from '../lib/useLotes'
 import { puedeEscribir, usePerfil } from '../lib/usePerfil'
 import { usePerfiles } from '../lib/usePerfiles'
 import { usePresupuestoSemana } from '../lib/usePresupuestoSemana'
+import { useRechazosSemana } from '../lib/useRechazosSemana'
 import { crearUsuario, eliminarUsuario, resetearPassword } from '../lib/adminUsuarios'
 import { useDraftState } from '../lib/useDraftState'
 import { CAJA_20KG_KG } from '../types/produccion'
@@ -24,6 +25,12 @@ import {
   guardarImportacionPresupuesto,
   type ResultadoImportacionPresupuesto,
 } from '../lib/importarPresupuestoExcel'
+import {
+  leerLibroExcel as leerLibroExcelRechazos,
+  procesarLibroRechazos,
+  guardarImportacionRechazos,
+  type ResultadoImportacionRechazos,
+} from '../lib/importarRechazosExcel'
 
 const emptyForm = {
   marca: '',
@@ -34,7 +41,7 @@ const emptyForm = {
 }
 
 export default function CatalogPage() {
-  const [vista, setVista] = useState<'referencias' | 'fincas' | 'lotes' | 'usuarios' | 'presupuesto'>('referencias')
+  const [vista, setVista] = useState<'referencias' | 'fincas' | 'lotes' | 'usuarios' | 'presupuesto' | 'rechazos'>('referencias')
   const { perfil, loading } = usePerfil()
   const esAdmin = perfil?.rol === 'admin'
   // El admin_lectura ve las mismas pestañas que el admin (Lotes y Usuarios
@@ -78,6 +85,11 @@ export default function CatalogPage() {
             Presupuesto
           </TabButton>
         )}
+        {vePanelAdmin && (
+          <TabButton active={vista === 'rechazos'} onClick={() => setVista('rechazos')}>
+            Rechazos
+          </TabButton>
+        )}
       </div>
 
       {vista === 'referencias' ? (
@@ -88,8 +100,10 @@ export default function CatalogPage() {
         vePanelAdmin ? <LotesTab /> : null
       ) : vista === 'usuarios' ? (
         vePanelAdmin ? <UsuariosTab /> : null
+      ) : vista === 'presupuesto' ? (
+        vePanelAdmin ? <PresupuestoTab /> : null
       ) : vePanelAdmin ? (
-        <PresupuestoTab />
+        <RechazosTab />
       ) : null}
     </div>
   )
@@ -1501,6 +1515,234 @@ function PresupuestoTab() {
                     </td>
                     <td className="py-1.5 pr-3 text-right text-gray-700">
                       {f.cajas_ha_presupuestadas !== null ? FORMATO_PRESUPUESTO.format(f.cajas_ha_presupuestadas) : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function RechazosTab() {
+  const { perfil } = usePerfil()
+  const escritura = puedeEscribir(perfil)
+  const { session } = useAuth()
+  const { filas, loading, refetch } = useRechazosSemana()
+  const { fincas } = useFincas()
+
+  const [arrastrando, setArrastrando] = useState(false)
+  const [procesando, setProcesando] = useState(false)
+  const [resultado, setResultado] = useState<ResultadoImportacionRechazos | null>(null)
+  const [nombreArchivo, setNombreArchivo] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [guardando, setGuardando] = useState(false)
+  const [guardadoOk, setGuardadoOk] = useState(false)
+  const [fincaVista, setFincaVista] = useState('TOTAL')
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  async function procesarArchivo(file: File) {
+    setError(null)
+    setResultado(null)
+    setGuardadoOk(false)
+    setNombreArchivo(file.name)
+
+    if (!file.name.toLowerCase().endsWith('.xlsx')) {
+      setError('Ese archivo no es .xlsx. Ábrelo en Excel y usa Archivo → Guardar como → "Libro de Excel (*.xlsx)", y sube ese archivo.')
+      return
+    }
+
+    setProcesando(true)
+    try {
+      const workbook = await leerLibroExcelRechazos(file)
+      setResultado(procesarLibroRechazos(workbook, fincas.map((f) => f.nombre)))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo leer el archivo. ¿Seguro que tiene una hoja "BD Producción Diaria"?')
+    } finally {
+      setProcesando(false)
+    }
+  }
+
+  async function confirmarImportacion() {
+    const userId = session?.user.id
+    if (!resultado || !userId) return
+    setError(null)
+    setGuardando(true)
+    try {
+      await guardarImportacionRechazos(supabase, resultado, userId)
+      try {
+        localStorage.removeItem('approban_cache_rechazos_semana_v1')
+      } catch {
+        // localStorage no disponible: sin caché que limpiar, sin consecuencia.
+      }
+      setGuardadoOk(true)
+      refetch()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo guardar la importación.')
+    } finally {
+      setGuardando(false)
+    }
+  }
+
+  function limpiar() {
+    setResultado(null)
+    setNombreArchivo(null)
+    setError(null)
+    setGuardadoOk(false)
+    if (inputRef.current) inputRef.current.value = ''
+  }
+
+  const fincasConRechazo = [...new Set(filas.map((f) => f.finca))].filter((f) => f !== 'TOTAL').sort((a, b) => posicionFinca(a) - posicionFinca(b))
+  const filasVista = filas.filter((f) => f.finca === fincaVista)
+  const filasOrdenadas = [...filasVista].sort((a, b) => a.anio * 100 + a.semana - (b.anio * 100 + b.semana))
+
+  return (
+    <div>
+      <p className="mb-4 text-sm text-gray-500">
+        Rechazo semanal por calidad y por manejo, del grupo y por finca, importado desde la hoja "BD Producción Diaria"
+        del Excel de producción diaria. Alimenta las tarjetas "Rechazo por calidad", "Rechazo por manejo" y "Cajas
+        exportadas" de Inicio.
+      </p>
+
+      {escritura && (
+        <>
+          {!resultado && (
+            <div
+              onDragOver={(e) => {
+                e.preventDefault()
+                setArrastrando(true)
+              }}
+              onDragLeave={() => setArrastrando(false)}
+              onDrop={(e) => {
+                e.preventDefault()
+                setArrastrando(false)
+                const file = e.dataTransfer.files?.[0]
+                if (file) procesarArchivo(file)
+              }}
+              onClick={() => inputRef.current?.click()}
+              className={`mb-6 flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-10 text-center transition-colors ${
+                arrastrando ? 'border-banex-500 bg-banex-50' : 'border-gray-300 bg-white hover:border-banex-300 hover:bg-banex-50/40'
+              }`}
+            >
+              <span className="mb-2 text-3xl">📥</span>
+              <p className="text-sm font-medium text-gray-700">
+                {procesando ? 'Leyendo archivo...' : 'Arrastra el Excel de producción diaria (.xlsx) aquí, o haz clic para elegirlo'}
+              </p>
+              <input
+                ref={inputRef}
+                type="file"
+                accept=".xlsx"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  if (file) procesarArchivo(file)
+                }}
+              />
+            </div>
+          )}
+
+          {error && <p className="mb-4 text-sm text-red-600">{error}</p>}
+
+          {resultado && !guardadoOk && (
+            <div className="mb-6 rounded-xl border border-gray-100 bg-white shadow-sm p-4">
+              <SectionHeading>Vista previa — {nombreArchivo}</SectionHeading>
+              <p className="mb-3 text-sm text-gray-600">
+                {resultado.semanas} semanas con datos: {FORMATO_PRESUPUESTO.format(resultado.totalRechazoCalidad)} cajas rechazadas por
+                calidad y {FORMATO_PRESUPUESTO.format(resultado.totalRechazoManejo)} cajas de manejo en todo el grupo. Revisa que los
+                números cuadren antes de confirmar.
+              </p>
+              {resultado.fincasOmitidas.length > 0 && (
+                <p className="mb-3 text-sm text-amber-700">
+                  Nombres de finca en el archivo que no calzan con el catálogo (solo se sumaron al total del grupo, no a
+                  ninguna finca): {resultado.fincasOmitidas.join(', ')}.
+                </p>
+              )}
+
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <button
+                  onClick={confirmarImportacion}
+                  disabled={guardando}
+                  className="rounded-lg bg-banex-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-banex-700 disabled:opacity-50"
+                >
+                  {guardando ? 'Guardando...' : 'Confirmar e importar'}
+                </button>
+                <button
+                  onClick={limpiar}
+                  disabled={guardando}
+                  className="rounded-lg border border-gray-200 bg-white px-5 py-2.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-50 disabled:opacity-50"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          )}
+
+          {guardadoOk && (
+            <div className="mb-6 rounded-xl border border-green-200 bg-green-50 p-4">
+              <p className="text-sm font-medium text-green-800">✅ Rechazo guardado. Las tarjetas de Inicio ya lo usan.</p>
+              <button
+                onClick={limpiar}
+                className="mt-3 rounded-lg border border-green-300 bg-white px-4 py-2 text-sm font-medium text-green-700 transition-colors hover:bg-green-100"
+              >
+                Importar otro archivo
+              </button>
+            </div>
+          )}
+        </>
+      )}
+
+      <div className="rounded-xl border border-gray-100 bg-white shadow-sm p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <SectionHeading>Rechazo guardado ({filasVista.length} semanas)</SectionHeading>
+          {fincasConRechazo.length > 0 && (
+            <select
+              value={fincaVista}
+              onChange={(e) => setFincaVista(e.target.value)}
+              className="rounded-lg border border-gray-200 px-2 py-1 text-sm text-gray-700"
+            >
+              <option value="TOTAL">Total del grupo</option>
+              {fincasConRechazo.map((f) => (
+                <option key={f} value={f}>
+                  {f}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+        {loading ? (
+          <p className="py-8 text-center text-sm text-gray-500">Cargando...</p>
+        ) : filasVista.length === 0 ? (
+          <p className="py-6 text-center text-sm text-gray-500">
+            Todavía no se ha importado ningún rechazo para {fincaVista === 'TOTAL' ? 'el grupo' : fincaVista}.
+          </p>
+        ) : (
+          <div className="max-h-80 overflow-y-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-gray-200 text-left text-gray-500">
+                  <th className="py-2 pr-3 font-medium">Año</th>
+                  <th className="py-2 pr-3 font-medium">Semana</th>
+                  <th className="py-2 pr-3 text-right font-medium">Rechazo calidad</th>
+                  <th className="py-2 pr-3 text-right font-medium">Rechazo manejo</th>
+                  <th className="py-2 pr-3 text-right font-medium">Rechazo cajas 20kg</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filasOrdenadas.map((f) => (
+                  <tr key={`${f.anio}-${f.semana}`} className="border-b border-gray-100">
+                    <td className="py-1.5 pr-3 text-gray-900">{f.anio}</td>
+                    <td className="py-1.5 pr-3 text-gray-900">{f.semana}</td>
+                    <td className="py-1.5 pr-3 text-right text-gray-700">
+                      {f.cajas_rechazadas_calidad !== null ? FORMATO_PRESUPUESTO.format(f.cajas_rechazadas_calidad) : '—'}
+                    </td>
+                    <td className="py-1.5 pr-3 text-right text-gray-700">
+                      {f.cajas_rechazadas_manejo !== null ? FORMATO_PRESUPUESTO.format(f.cajas_rechazadas_manejo) : '—'}
+                    </td>
+                    <td className="py-1.5 pr-3 text-right text-gray-700">
+                      {f.cajas_20kg_rechazadas !== null ? FORMATO_PRESUPUESTO.format(f.cajas_20kg_rechazadas) : '—'}
                     </td>
                   </tr>
                 ))}
