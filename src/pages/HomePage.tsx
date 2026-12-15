@@ -197,15 +197,16 @@ export default function HomePage() {
   const cumplimientoEmbolse = rango && racimosPresupuestados > 0 ? (rango.racimosTotal / racimosPresupuestados) * 100 : null
   const cumplimientoCajas20kg = rango && cajasPresupuestadas > 0 ? (rango.cajas20kg / cajasPresupuestadas) * 100 : null
 
-  // "A cierre de año (cajas)": no compara lo real contra el presupuesto
-  // directamente (eso ya lo hace "Cumplimiento cajas 20kg"), sino que
-  // proyecta lo real del rango elegido a las 52/53 semanas del año — el
-  // mismo ritmo semanal que ya se tiene (cajas reales ÷ semanas con dato) se
-  // extiende a las semanas que faltan por cerrar, y esa proyección se
-  // compara contra el presupuesto del año completo. Así, entre más avanza
-  // el año, la proyección se acerca más a lo real (con 1 semana de dato se
-  // proyecta todo el año a ese ritmo; con 50 de 53, solo se extrapolan las
-  // 3 que faltan).
+  // "A cierre de año" (cajas y cajas/ha): no comparan lo real contra el
+  // presupuesto directamente (eso ya lo hace "Cumplimiento cajas 20kg"),
+  // sino que proyectan lo real del rango elegido a las 52/53 semanas del
+  // año — el mismo ritmo semanal que ya se tiene (cajas reales ÷ semanas
+  // con dato) se extiende a las semanas que faltan por cerrar, y esa
+  // proyección (en cajas, y también en cajas/ha dividiendo entre las
+  // hectáreas reales) se compara contra el presupuesto del año completo.
+  // Así, entre más avanza el año, la proyección se acerca más a lo real
+  // (con 1 semana de dato se proyecta todo el año a ese ritmo; con 50 de
+  // 53, solo se extrapolan las 3 que faltan).
   const presupuestoAnioCompleto = presupuestoFinca.filter((f) => f.anio === anio)
   const cajasPresupuestadasAnioCompleto = presupuestoAnioCompleto.reduce((suma, f) => suma + (f.cajas_20kg_presupuestadas ?? 0), 0)
   const cajasHaPresupuestadasAnioCompleto = presupuestoAnioCompleto.reduce((suma, f) => suma + (f.cajas_ha_presupuestadas ?? 0), 0)
@@ -219,8 +220,9 @@ export default function HomePage() {
   const cumplimientoCierreAnioCajas =
     cajasProyectadasAnio !== null && cajasPresupuestadasAnioCompleto > 0 ? (cajasProyectadasAnio / cajasPresupuestadasAnioCompleto) * 100 : null
   const cajasHaReal = rango && hectareasReales > 0 ? rango.cajas20kg / hectareasReales : null
+  const cajasHaProyectada = cajasProyectadasAnio !== null && hectareasReales > 0 ? cajasProyectadasAnio / hectareasReales : null
   const cumplimientoCierreAnioCajasHa =
-    cajasHaReal !== null && cajasHaPresupuestadasAnioCompleto > 0 ? (cajasHaReal / cajasHaPresupuestadasAnioCompleto) * 100 : null
+    cajasHaProyectada !== null && cajasHaPresupuestadasAnioCompleto > 0 ? (cajasHaProyectada / cajasHaPresupuestadasAnioCompleto) * 100 : null
 
   // "Cumplimiento plan semanal": lo producido (cajas de 20kg) contra lo
   // programado en el Plan general — a diferencia de las tarjetas de arriba,
@@ -383,8 +385,8 @@ export default function HomePage() {
             titulo="Cumplimiento a cierre de año (cajas/ha)"
             valor={cumplimientoCierreAnioCajasHa !== null ? `${FORMATO_PORCENTAJE.format(cumplimientoCierreAnioCajasHa)}%` : null}
             detalle={
-              cumplimientoCierreAnioCajasHa !== null && cajasHaReal !== null
-                ? `${FORMATO_UN_DECIMAL.format(cajasHaReal)} de ${FORMATO_UN_DECIMAL.format(cajasHaPresupuestadasAnioCompleto)} cajas/ha ppto. proyectadas`
+              cumplimientoCierreAnioCajasHa !== null && cajasHaProyectada !== null && cajasHaReal !== null
+                ? `${FORMATO_UN_DECIMAL.format(cajasHaProyectada)} proyectadas de ${FORMATO_UN_DECIMAL.format(cajasHaPresupuestadasAnioCompleto)} cajas/ha ppto. (real: ${FORMATO_UN_DECIMAL.format(cajasHaReal)} a la semana ${semanaHasta})`
                 : undefined
             }
             nota={fincaSinPresupuestoPropio ? notaSinPresupuestoFinca : 'Falta importar el presupuesto de cajas/ha (Catálogo → Presupuesto).'}
