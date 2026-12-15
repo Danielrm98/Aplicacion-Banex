@@ -48,6 +48,13 @@ function formatoFecha(date: Date): string {
   return `${anio}-${mes}-${dia}`
 }
 
+/** Cantidad de semanas ISO que tiene un año (52 o 53) — el 28 de diciembre
+ * siempre cae en la última semana ISO de su propio año de calendario, así
+ * que su número de semana es justo ese total. */
+export function semanasEnAnioIso(anio: number): number {
+  return getIsoWeek(`${anio}-12-28`)
+}
+
 /**
  * Inversa de `getIsoWeek`/`getIsoYear`: dado un año y semana ISO, y el índice
  * del día dentro de esa semana (Lunes=0 ... Domingo=6), devuelve la fecha de
