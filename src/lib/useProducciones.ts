@@ -14,8 +14,9 @@ const TAMANO_PAGINA = 1000
 // Más alto que el límite por defecto: con el histórico ya cargado,
 // `producciones` supera ampliamente las 1000 filas por página de PostgREST,
 // así que sin filtro (o con un filtro amplio) esto puede necesitar varias
-// idas y vueltas.
-const LIMITE_MS = 20000
+// idas y vueltas — y en datos móviles (3G/4G con mala señal) una consulta
+// sin filtrar puede tardar bastante más que en wifi/PC.
+const LIMITE_MS = 45000
 
 // Se guarda una copia por cada combinación de filtros usada, así que el
 // Historial puede mostrar sin señal lo último que se vio con esos mismos
@@ -57,9 +58,16 @@ export function useProducciones(filtros: Filtros) {
   const [registros, setRegistros] = useState<Produccion[]>(() => leerCacheLocal<Produccion[]>(claveCache(filtros)) ?? [])
   const [loading, setLoading] = useState(() => leerCacheLocal<Produccion[]>(claveCache(filtros)) === null)
   const [error, setError] = useState<string | null>(null)
+  // true cuando lo que se está mostrando viene de una copia guardada porque
+  // la consulta actual no llegó a tiempo (o falló) — p. ej. en datos móviles
+  // con una consulta sin filtrar (todo el histórico). A diferencia de
+  // `error`, esto no bloquea nada: solo avisa que puede faltar lo más
+  // reciente (como una semana que ya se capturó pero aún no llegó a esta
+  // copia local).
+  const [stale, setStale] = useState(false)
 
   const refetch = useCallback(async () => {
-    const { data, error } = await conCacheLocal<Produccion[]>(
+    const { data, error, stale } = await conCacheLocal<Produccion[]>(
       claveCache(filtros),
       async () => {
         try {
@@ -78,6 +86,7 @@ export function useProducciones(filtros: Filtros) {
       setError(null)
       setRegistros(data ?? [])
     }
+    setStale(stale)
     setLoading(false)
     // Dependencias por campo (no el objeto filtros completo): quien llama
     // (EntryPage, ProductionForm, etc.) suele pasar un literal nuevo en cada
@@ -101,5 +110,5 @@ export function useProducciones(filtros: Filtros) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refetch])
 
-  return { registros, loading, error, refetch }
+  return { registros, loading, error, stale, refetch }
 }

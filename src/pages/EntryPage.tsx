@@ -38,7 +38,7 @@ export default function EntryPage() {
   const [savedCount, setSavedCount] = useState(0)
   const [ultimoPendienteSync, setUltimoPendienteSync] = useState(false)
   const [ultimoResumen, setUltimoResumen] = useState<RegistroResumenCompartir | null>(null)
-  const { registros } = useProducciones({})
+  const { registros, stale: historicoDesactualizado } = useProducciones({})
   const { fincas: todasLasFincas } = useFincas()
   const fincas = esOperador ? todasLasFincas.filter((f) => fincasAsignadas.includes(f.nombre)) : todasLasFincas
 
@@ -87,7 +87,14 @@ export default function EntryPage() {
             <h1 className="mb-1 text-xl font-bold text-banex-900 sm:text-2xl">{saludoSegunHora()}</h1>
             <p className="text-sm text-gray-500">¿Qué finca deseas registrar?</p>
           </div>
-          <ExportButtons registros={registros} />
+          <div className="flex flex-col items-end gap-1">
+            <ExportButtons registros={registros} />
+            {historicoDesactualizado && (
+              <p className="max-w-[220px] text-right text-[11px] text-amber-600">
+                Conexión lenta: estos archivos pueden no traer lo más reciente.
+              </p>
+            )}
+          </div>
         </div>
 
         {fincas.length === 0 ? (
@@ -122,7 +129,14 @@ export default function EntryPage() {
             <p className="text-sm text-gray-500">Registra la información de producción completa.</p>
           </div>
         </div>
-        <ExportButtons registros={registros} />
+        <div className="flex flex-col items-end gap-1">
+          <ExportButtons registros={registros} />
+          {historicoDesactualizado && (
+            <p className="max-w-[220px] text-right text-[11px] text-amber-600">
+              Conexión lenta: estos archivos pueden no traer lo más reciente.
+            </p>
+          )}
+        </div>
       </div>
 
       <FincaClimaPanel finca={fincas.find((f) => f.nombre === fincaActiva) ?? null} />

@@ -13,7 +13,7 @@ import type { Finca } from '../types/finca'
 export default function RecordsPage() {
   const [vista, setVista] = useState<'historial' | 'importar'>('historial')
   const [filtros, setFiltros] = useState<Filtros>({})
-  const { registros, loading, error, refetch } = useProducciones(filtros)
+  const { registros, loading, error, stale, refetch } = useProducciones(filtros)
   const { referencias } = useReferencias()
   const { fincas } = useFincas()
   const filas = useMemo(() => flattenItems(registros), [registros])
@@ -58,10 +58,17 @@ export default function RecordsPage() {
             <p className="py-8 text-center text-sm text-gray-500">No hay registros para los filtros seleccionados.</p>
           ) : (
             <div className="flex flex-col gap-3">
-              {error && (
+              {error ? (
                 <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
                   No se pudo actualizar ({error}); se muestra lo último guardado en este celular.
                 </p>
+              ) : (
+                stale && (
+                  <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
+                    La conexión está lenta y no dio tiempo de traer lo más reciente; se muestra lo último guardado en
+                    este celular, puede faltar alguna semana ya capturada en otro lado.
+                  </p>
+                )
               )}
               {gruposPorSemana.map(([semana, regs], idx) => (
                 <WeekGroup

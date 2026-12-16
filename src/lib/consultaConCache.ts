@@ -73,7 +73,7 @@ export async function conCacheLocal<T>(
   // supera las 1000 filas por página de PostgREST) el límite por defecto se
   // queda corto; se puede alargar sin afectar al resto de catálogos.
   limiteMs = LIMITE_MS_DEFECTO,
-): Promise<{ data: T | null; error: string | null }> {
+): Promise<{ data: T | null; error: string | null; stale: boolean }> {
   const sinConexion = typeof navigator !== 'undefined' && navigator.onLine === false
   const limite = new Promise<'limite'>((resolve) => setTimeout(() => resolve('limite'), limiteMs))
 
@@ -89,14 +89,21 @@ export async function conCacheLocal<T>(
   }
 
   if (resultado === 'limite' || resultado.error) {
+    // Importante: antes esto devolvía error: null en cuanto había algo en
+    // caché, así que una consulta lenta/con timeout (típico en datos
+    // móviles con una tabla grande, como el historial completo sin filtro)
+    // quedaba mostrando datos viejos SIN avisar — parecía que todo estaba
+    // bien aunque le faltara lo más reciente. `stale` deja que quien llama
+    // (p. ej. Historial) muestre el aviso aunque la consulta "no haya
+    // fallado del todo" por tener un respaldo a mano.
     const cacheado = leerCacheLocal<T>(clave)
-    if (cacheado !== null) return { data: cacheado, error: null }
-    if (respaldoBase !== undefined) return { data: respaldoBase, error: null }
-    return { data: null, error: resultado === 'limite' ? 'Sin conexión.' : resultado.error!.message }
+    if (cacheado !== null) return { data: cacheado, error: null, stale: true }
+    if (respaldoBase !== undefined) return { data: respaldoBase, error: null, stale: true }
+    return { data: null, error: resultado === 'limite' ? 'Sin conexión.' : resultado.error!.message, stale: false }
   }
 
   guardarCache(clave, resultado.data)
-  return { data: resultado.data, error: null }
+  return { data: resultado.data, error: null, stale: false }
 }
 
 export function leerCacheLocal<T>(clave: string): T | null {
