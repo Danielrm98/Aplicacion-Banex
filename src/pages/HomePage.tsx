@@ -118,6 +118,7 @@ const DESCRIPCIONES: Record<string, string> = {
   '/plan-general': 'Consolidado del plan de corte de todas las fincas.',
   '/ranking-marcas': 'Cumplimiento de cajas por marca frente al plan.',
   '/catalogo': 'Fincas, marcas, usuarios y demás datos maestros.',
+  '/novedades': 'Alertas de datos fuera de lo normal por finca, semana a semana.',
 }
 
 // Agrupa los accesos rápidos en carpetas temáticas, para que la landing no
@@ -131,7 +132,7 @@ const GRUPOS: { id: string; titulo: string; icono: string; rutas: string[] }[] =
     id: 'generales',
     titulo: 'Generales',
     icono: '🗒️',
-    rutas: ['/embolses', '/repiques', '/recobro', '/reportes', '/ranking-marcas', '/registro-lluvia'],
+    rutas: ['/embolses', '/repiques', '/recobro', '/reportes', '/ranking-marcas', '/registro-lluvia', '/novedades'],
   },
   { id: 'modificaciones', titulo: 'Modificaciones', icono: '🛠️', rutas: ['/escalera-produccion', '/registros', '/especificaciones', '/catalogo'] },
   { id: 'empacadora', titulo: 'Empacadora', icono: '🏭', rutas: ['/perfil-racimo', '/evaluacion-banda'] },
