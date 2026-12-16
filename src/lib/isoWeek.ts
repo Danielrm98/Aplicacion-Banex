@@ -68,3 +68,11 @@ export function fechaDeSemanaIso(anio: number, semana: number, diaIndiceIso: num
   fecha.setUTCDate(fecha.getUTCDate() + diaIndiceIso)
   return formatoFecha(fecha)
 }
+
+/** La semana ISO inmediatamente anterior a (anio, semana), cruzando de año
+ * cuando toca (la semana 1 de un año viene de la última semana ISO —52 o
+ * 53— del año anterior). */
+export function semanaAnterior(anio: number, semana: number): { anio: number; semana: number } {
+  if (semana > 1) return { anio, semana: semana - 1 }
+  return { anio: anio - 1, semana: semanasEnAnioIso(anio - 1) }
+}

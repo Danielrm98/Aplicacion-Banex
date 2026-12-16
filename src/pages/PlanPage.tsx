@@ -13,6 +13,8 @@ import { useDraftState } from '../lib/useDraftState'
 import type { PlanItem } from '../types/plan'
 import type { Referencia } from '../types/produccion'
 import SectionHeading from '../components/SectionHeading'
+import TabButton from '../components/TabButton'
+import CumplimientoSemanalTab from '../components/CumplimientoSemanalTab'
 
 const SEMANAS = Array.from({ length: 53 }, (_, i) => i + 1)
 
@@ -29,7 +31,9 @@ export default function PlanPage() {
   const { perfil, fincas: fincasAsignadas } = usePerfil()
   const esOperador = perfil?.rol === 'operador'
   const esAdminLectura = perfil?.rol === 'admin_lectura'
+  const esAdmin = perfil?.rol === 'admin'
   const escritura = puedeEscribir(perfil)
+  const [vista, setVista] = useState<'plan' | 'cumplimiento'>('plan')
   // El admin_lectura solo ve las fincas que se le asignaron (igual que un
   // operador), aunque internamente no sea uno.
   const fincasDisponibles =
@@ -163,241 +167,258 @@ export default function PlanPage() {
         cumplimiento frente a la producción real.
       </p>
 
-      <div className="mb-6 flex flex-wrap items-end gap-3 rounded-xl border border-gray-100 bg-white shadow-sm p-4">
-        <label className="text-sm">
-          <span className="mb-1 block text-gray-600">Finca</span>
-          <select
-            value={finca}
-            disabled={!!fincaUnicaOperador}
-            onChange={(e) => setFinca(e.target.value)}
-            className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm text-gray-900 transition-colors focus:border-banex-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-banex-500/20 disabled:cursor-not-allowed disabled:opacity-70"
-          >
-            {fincaUnicaOperador ? (
-              <option value={finca}>{finca}</option>
-            ) : (
-              fincasDisponibles.map((f) => (
-                <option key={f.nombre} value={f.nombre}>
-                  {f.nombre}
-                </option>
-              ))
-            )}
-          </select>
-        </label>
-
-        <label className="text-sm">
-          <span className="mb-1 block text-gray-600">Semana</span>
-          <select
-            value={semana}
-            onChange={(e) => setSemana(Number(e.target.value))}
-            className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm text-gray-900 transition-colors focus:border-banex-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-banex-500/20"
-          >
-            {SEMANAS.map((s) => (
-              <option key={s} value={s}>
-                Semana {s}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="text-sm">
-          <span className="mb-1 block text-gray-600">Año</span>
-          <input
-            type="number"
-            value={anio}
-            onChange={(e) => setAnio(Number(e.target.value))}
-            className="w-24 rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm text-gray-900 transition-colors focus:border-banex-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-banex-500/20"
-          />
-        </label>
-      </div>
-
-      {loading ? (
-        <p className="py-8 text-center text-sm text-gray-500">Cargando...</p>
-      ) : error ? (
-        <p className="py-8 text-center text-sm text-red-600">{error}</p>
-      ) : !plan ? (
-        <div className="rounded-xl border border-gray-100 bg-white shadow-sm p-6 text-center">
-          <p className="mb-3 text-sm text-gray-600">
-            Aún no hay plan para <strong>{finca}</strong>, semana {semana}/{anio}.
-          </p>
-          {escritura && (
-            <button
-              onClick={crearPlan}
-              className="rounded-lg bg-banex-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-banex-700 hover:shadow-md"
-            >
-              Crear plan
-            </button>
-          )}
+      {esAdmin && (
+        <div className="mb-6 flex gap-1 border-b border-gray-200">
+          <TabButton active={vista === 'plan'} onClick={() => setVista('plan')}>
+            Plan por finca
+          </TabButton>
+          <TabButton active={vista === 'cumplimiento'} onClick={() => setVista('cumplimiento')}>
+            Cumplimiento semanal
+          </TabButton>
         </div>
+      )}
+
+      {vista === 'cumplimiento' && esAdmin ? (
+        <CumplimientoSemanalTab />
       ) : (
         <>
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-banex-800">
-              {finca} · Semana {semana}/{anio}
-            </h2>
+          <div className="mb-6 flex flex-wrap items-end gap-3 rounded-xl border border-gray-100 bg-white shadow-sm p-4">
+          <label className="text-sm">
+            <span className="mb-1 block text-gray-600">Finca</span>
+            <select
+              value={finca}
+              disabled={!!fincaUnicaOperador}
+              onChange={(e) => setFinca(e.target.value)}
+              className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm text-gray-900 transition-colors focus:border-banex-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-banex-500/20 disabled:cursor-not-allowed disabled:opacity-70"
+            >
+              {fincaUnicaOperador ? (
+                <option value={finca}>{finca}</option>
+              ) : (
+                fincasDisponibles.map((f) => (
+                  <option key={f.nombre} value={f.nombre}>
+                    {f.nombre}
+                  </option>
+                ))
+              )}
+            </select>
+          </label>
+  
+          <label className="text-sm">
+            <span className="mb-1 block text-gray-600">Semana</span>
+            <select
+              value={semana}
+              onChange={(e) => setSemana(Number(e.target.value))}
+              className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm text-gray-900 transition-colors focus:border-banex-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-banex-500/20"
+            >
+              {SEMANAS.map((s) => (
+                <option key={s} value={s}>
+                  Semana {s}
+                </option>
+              ))}
+            </select>
+          </label>
+  
+          <label className="text-sm">
+            <span className="mb-1 block text-gray-600">Año</span>
+            <input
+              type="number"
+              value={anio}
+              onChange={(e) => setAnio(Number(e.target.value))}
+              className="w-24 rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm text-gray-900 transition-colors focus:border-banex-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-banex-500/20"
+            />
+          </label>
+        </div>
+  
+        {loading ? (
+          <p className="py-8 text-center text-sm text-gray-500">Cargando...</p>
+        ) : error ? (
+          <p className="py-8 text-center text-sm text-red-600">{error}</p>
+        ) : !plan ? (
+          <div className="rounded-xl border border-gray-100 bg-white shadow-sm p-6 text-center">
+            <p className="mb-3 text-sm text-gray-600">
+              Aún no hay plan para <strong>{finca}</strong>, semana {semana}/{anio}.
+            </p>
             {escritura && (
               <button
-                onClick={eliminarPlan}
-                className="rounded-md border border-red-200 bg-white px-2 py-1 text-xs font-medium text-red-600 transition-colors hover:bg-red-50"
+                onClick={crearPlan}
+                className="rounded-lg bg-banex-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-banex-700 hover:shadow-md"
               >
-                Eliminar plan
+                Crear plan
               </button>
             )}
           </div>
-
-          <div className="hidden sm:mb-4 sm:block sm:overflow-x-auto sm:rounded-xl sm:border sm:border-gray-100 sm:bg-white sm:shadow-sm sm:p-4">
-            <table className="w-full min-w-[820px] border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-gray-200 text-left text-gray-500">
-                  <th className="py-1.5 pr-3 font-medium">Referencia</th>
-                  <th className="py-1.5 pr-3 font-medium">Pallets plan</th>
-                  <th className="py-1.5 pr-3 font-medium">Cajas plan</th>
-                  <th className="py-1.5 pr-3 font-medium">Cajas 20kg plan</th>
-                  <th className="py-1.5 pr-3 font-medium">Cajas producidas</th>
-                  <th className="py-1.5 pr-3 font-medium">Cajas 20kg producidas</th>
-                  <th className="py-1.5 pr-3 font-medium">Pallets producidos</th>
-                  <th className="py-1.5 pr-3 font-medium">Faltante/Sobrante cajas</th>
-                  <th className="py-1.5 pr-3 font-medium">Faltante/Sobrante cajas 20kg</th>
-                  <th className="py-1.5 pr-3 font-medium">Faltante/Sobrante pallets</th>
-                  <th className="py-1.5 pr-3 font-medium"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {plan.items.map((item) => (
-                  <PlanItemRow
-                    key={item.id}
-                    item={item}
-                    cat={catalogoDe(item.referencia)}
-                    cajasProducidas={producidoMap.get(item.referencia) ?? 0}
-                    cajas20kgProducidas={producido20kgMap.get(item.referencia) ?? 0}
-                    escritura={escritura}
-                    onChanged={refetch}
-                  />
-                ))}
-                {plan.items.length === 0 && (
-                  <tr>
-                    <td colSpan={11} className="py-6 text-center text-sm text-gray-500">
-                      Este plan todavía no tiene referencias. Agrega una abajo.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-              {plan.items.length > 0 && (
-                <tfoot>
-                  <tr className="border-t-2 border-banex-100 bg-banex-50/50 font-semibold text-banex-800">
-                    <td className="py-1.5 pr-3">Total</td>
-                    <td className="py-1.5 pr-3">{totalPalletsPlan.toLocaleString('es', { maximumFractionDigits: 2 })}</td>
-                    <td className="py-1.5 pr-3">{totalCajasPlan.toLocaleString('es')}</td>
-                    <td className="py-1.5 pr-3">{totalCajas20kgPlan.toLocaleString('es', { maximumFractionDigits: 2 })}</td>
-                    <td className="py-1.5 pr-3">{totalCajasProducidas.toLocaleString('es')}</td>
-                    <td className="py-1.5 pr-3">
-                      {totalCajas20kgProducidas.toLocaleString('es', { maximumFractionDigits: 2 })}
-                    </td>
-                    <td className="py-1.5 pr-3">
-                      {totalPalletsProducidos.toLocaleString('es', { maximumFractionDigits: 2 })}
-                    </td>
-                    <td className={`py-1.5 pr-3 ${totalFaltanteCajas > 0 ? 'text-red-600' : 'text-banex-700'}`}>
-                      {totalFaltanteCajas > 0 ? `Faltan ${totalFaltanteCajas}` : `Cumplido (+${-totalFaltanteCajas})`}
-                    </td>
-                    <td className={`py-1.5 pr-3 ${totalFaltanteCajas20kg > 0 ? 'text-red-600' : 'text-banex-700'}`}>
-                      {totalFaltanteCajas20kg > 0
-                        ? `Faltan ${totalFaltanteCajas20kg.toFixed(2)}`
-                        : `Cumplido (+${(-totalFaltanteCajas20kg).toFixed(2)})`}
-                    </td>
-                    <td className={`py-1.5 pr-3 ${totalFaltantePallets > 0 ? 'text-red-600' : 'text-banex-700'}`}>
-                      {totalFaltantePallets > 0
-                        ? `Faltan ${totalFaltantePallets.toFixed(2)}`
-                        : `Cumplido (+${(-totalFaltantePallets).toFixed(2)})`}
-                    </td>
-                    <td></td>
-                  </tr>
-                </tfoot>
+        ) : (
+          <>
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-banex-800">
+                {finca} · Semana {semana}/{anio}
+              </h2>
+              {escritura && (
+                <button
+                  onClick={eliminarPlan}
+                  className="rounded-md border border-red-200 bg-white px-2 py-1 text-xs font-medium text-red-600 transition-colors hover:bg-red-50"
+                >
+                  Eliminar plan
+                </button>
               )}
-            </table>
-          </div>
-
-          <div className="mb-4 flex flex-col gap-3 sm:hidden">
-            {plan.items.length === 0 ? (
-              <p className="rounded-xl border border-gray-100 bg-white p-6 text-center text-sm text-gray-500 shadow-sm">
-                Este plan todavía no tiene referencias. Agrega una abajo.
-              </p>
-            ) : (
-              <>
-                {plan.items.map((item) => (
-                  <PlanItemCard
-                    key={item.id}
-                    item={item}
-                    cat={catalogoDe(item.referencia)}
-                    cajasProducidas={producidoMap.get(item.referencia) ?? 0}
-                    cajas20kgProducidas={producido20kgMap.get(item.referencia) ?? 0}
-                    escritura={escritura}
-                    onChanged={refetch}
-                  />
-                ))}
-                <div className="rounded-xl border border-banex-100 bg-banex-50/50 p-3 shadow-sm">
-                  <p className="mb-2 font-semibold text-banex-800">Total</p>
-                  <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-sm">
-                    <dt className="text-gray-500">Pallets plan</dt>
-                    <dd className="text-right font-medium text-banex-800">
-                      {totalPalletsPlan.toLocaleString('es', { maximumFractionDigits: 2 })}
-                    </dd>
-                    <dt className="text-gray-500">Cajas plan</dt>
-                    <dd className="text-right font-medium text-banex-800">{totalCajasPlan.toLocaleString('es')}</dd>
-                    <dt className="text-gray-500">Cajas 20kg plan</dt>
-                    <dd className="text-right font-medium text-banex-800">
-                      {totalCajas20kgPlan.toLocaleString('es', { maximumFractionDigits: 2 })}
-                    </dd>
-                    <dt className="text-gray-500">Cajas producidas</dt>
-                    <dd className="text-right font-medium text-banex-800">
-                      {totalCajasProducidas.toLocaleString('es')}
-                    </dd>
-                    <dt className="text-gray-500">Cajas 20kg producidas</dt>
-                    <dd className="text-right font-medium text-banex-800">
-                      {totalCajas20kgProducidas.toLocaleString('es', { maximumFractionDigits: 2 })}
-                    </dd>
-                    <dt className="text-gray-500">Pallets producidos</dt>
-                    <dd className="text-right font-medium text-banex-800">
-                      {totalPalletsProducidos.toLocaleString('es', { maximumFractionDigits: 2 })}
-                    </dd>
-                    <dt className="text-gray-500">Faltante/Sobrante cajas</dt>
-                    <dd className={`text-right font-medium ${totalFaltanteCajas > 0 ? 'text-red-600' : 'text-banex-700'}`}>
-                      {totalFaltanteCajas > 0 ? `Faltan ${totalFaltanteCajas}` : `Cumplido (+${-totalFaltanteCajas})`}
-                    </dd>
-                    <dt className="text-gray-500">Faltante/Sobrante cajas 20kg</dt>
-                    <dd className={`text-right font-medium ${totalFaltanteCajas20kg > 0 ? 'text-red-600' : 'text-banex-700'}`}>
-                      {totalFaltanteCajas20kg > 0
-                        ? `Faltan ${totalFaltanteCajas20kg.toFixed(2)}`
-                        : `Cumplido (+${(-totalFaltanteCajas20kg).toFixed(2)})`}
-                    </dd>
-                    <dt className="text-gray-500">Faltante/Sobrante pallets</dt>
-                    <dd className={`text-right font-medium ${totalFaltantePallets > 0 ? 'text-red-600' : 'text-banex-700'}`}>
-                      {totalFaltantePallets > 0
-                        ? `Faltan ${totalFaltantePallets.toFixed(2)}`
-                        : `Cumplido (+${(-totalFaltantePallets).toFixed(2)})`}
-                    </dd>
-                  </dl>
-                </div>
-              </>
-            )}
-          </div>
-
-          {escritura && <AddPlanItemForm planId={plan.id} existentes={planReferencias} onAdded={refetch} />}
-
-          {adicionales.length > 0 && (
-            <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 shadow-sm">
-              <h3 className="mb-2 text-sm font-semibold text-amber-900">Producido sin plan asignado</h3>
-              <p className="mb-2 text-xs text-amber-800">
-                Se están agregando solas a la tabla de arriba, con meta en 0 pallets/cajas.
-              </p>
-              <div className="flex flex-col gap-1.5">
-                {adicionales.map(([referencia, cajas]) => (
-                  <div key={referencia} className="rounded-lg bg-white px-3 py-2 text-sm shadow-sm">
-                    <strong className="text-gray-900">{referencia}</strong>
-                    <span className="text-gray-500"> — {cajas} cajas producidas, no estaba en el plan</span>
-                  </div>
-                ))}
-              </div>
             </div>
-          )}
+  
+            <div className="hidden sm:mb-4 sm:block sm:overflow-x-auto sm:rounded-xl sm:border sm:border-gray-100 sm:bg-white sm:shadow-sm sm:p-4">
+              <table className="w-full min-w-[820px] border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-gray-200 text-left text-gray-500">
+                    <th className="py-1.5 pr-3 font-medium">Referencia</th>
+                    <th className="py-1.5 pr-3 font-medium">Pallets plan</th>
+                    <th className="py-1.5 pr-3 font-medium">Cajas plan</th>
+                    <th className="py-1.5 pr-3 font-medium">Cajas 20kg plan</th>
+                    <th className="py-1.5 pr-3 font-medium">Cajas producidas</th>
+                    <th className="py-1.5 pr-3 font-medium">Cajas 20kg producidas</th>
+                    <th className="py-1.5 pr-3 font-medium">Pallets producidos</th>
+                    <th className="py-1.5 pr-3 font-medium">Faltante/Sobrante cajas</th>
+                    <th className="py-1.5 pr-3 font-medium">Faltante/Sobrante cajas 20kg</th>
+                    <th className="py-1.5 pr-3 font-medium">Faltante/Sobrante pallets</th>
+                    <th className="py-1.5 pr-3 font-medium"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {plan.items.map((item) => (
+                    <PlanItemRow
+                      key={item.id}
+                      item={item}
+                      cat={catalogoDe(item.referencia)}
+                      cajasProducidas={producidoMap.get(item.referencia) ?? 0}
+                      cajas20kgProducidas={producido20kgMap.get(item.referencia) ?? 0}
+                      escritura={escritura}
+                      onChanged={refetch}
+                    />
+                  ))}
+                  {plan.items.length === 0 && (
+                    <tr>
+                      <td colSpan={11} className="py-6 text-center text-sm text-gray-500">
+                        Este plan todavía no tiene referencias. Agrega una abajo.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+                {plan.items.length > 0 && (
+                  <tfoot>
+                    <tr className="border-t-2 border-banex-100 bg-banex-50/50 font-semibold text-banex-800">
+                      <td className="py-1.5 pr-3">Total</td>
+                      <td className="py-1.5 pr-3">{totalPalletsPlan.toLocaleString('es', { maximumFractionDigits: 2 })}</td>
+                      <td className="py-1.5 pr-3">{totalCajasPlan.toLocaleString('es')}</td>
+                      <td className="py-1.5 pr-3">{totalCajas20kgPlan.toLocaleString('es', { maximumFractionDigits: 2 })}</td>
+                      <td className="py-1.5 pr-3">{totalCajasProducidas.toLocaleString('es')}</td>
+                      <td className="py-1.5 pr-3">
+                        {totalCajas20kgProducidas.toLocaleString('es', { maximumFractionDigits: 2 })}
+                      </td>
+                      <td className="py-1.5 pr-3">
+                        {totalPalletsProducidos.toLocaleString('es', { maximumFractionDigits: 2 })}
+                      </td>
+                      <td className={`py-1.5 pr-3 ${totalFaltanteCajas > 0 ? 'text-red-600' : 'text-banex-700'}`}>
+                        {totalFaltanteCajas > 0 ? `Faltan ${totalFaltanteCajas}` : `Cumplido (+${-totalFaltanteCajas})`}
+                      </td>
+                      <td className={`py-1.5 pr-3 ${totalFaltanteCajas20kg > 0 ? 'text-red-600' : 'text-banex-700'}`}>
+                        {totalFaltanteCajas20kg > 0
+                          ? `Faltan ${totalFaltanteCajas20kg.toFixed(2)}`
+                          : `Cumplido (+${(-totalFaltanteCajas20kg).toFixed(2)})`}
+                      </td>
+                      <td className={`py-1.5 pr-3 ${totalFaltantePallets > 0 ? 'text-red-600' : 'text-banex-700'}`}>
+                        {totalFaltantePallets > 0
+                          ? `Faltan ${totalFaltantePallets.toFixed(2)}`
+                          : `Cumplido (+${(-totalFaltantePallets).toFixed(2)})`}
+                      </td>
+                      <td></td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+  
+            <div className="mb-4 flex flex-col gap-3 sm:hidden">
+              {plan.items.length === 0 ? (
+                <p className="rounded-xl border border-gray-100 bg-white p-6 text-center text-sm text-gray-500 shadow-sm">
+                  Este plan todavía no tiene referencias. Agrega una abajo.
+                </p>
+              ) : (
+                <>
+                  {plan.items.map((item) => (
+                    <PlanItemCard
+                      key={item.id}
+                      item={item}
+                      cat={catalogoDe(item.referencia)}
+                      cajasProducidas={producidoMap.get(item.referencia) ?? 0}
+                      cajas20kgProducidas={producido20kgMap.get(item.referencia) ?? 0}
+                      escritura={escritura}
+                      onChanged={refetch}
+                    />
+                  ))}
+                  <div className="rounded-xl border border-banex-100 bg-banex-50/50 p-3 shadow-sm">
+                    <p className="mb-2 font-semibold text-banex-800">Total</p>
+                    <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-sm">
+                      <dt className="text-gray-500">Pallets plan</dt>
+                      <dd className="text-right font-medium text-banex-800">
+                        {totalPalletsPlan.toLocaleString('es', { maximumFractionDigits: 2 })}
+                      </dd>
+                      <dt className="text-gray-500">Cajas plan</dt>
+                      <dd className="text-right font-medium text-banex-800">{totalCajasPlan.toLocaleString('es')}</dd>
+                      <dt className="text-gray-500">Cajas 20kg plan</dt>
+                      <dd className="text-right font-medium text-banex-800">
+                        {totalCajas20kgPlan.toLocaleString('es', { maximumFractionDigits: 2 })}
+                      </dd>
+                      <dt className="text-gray-500">Cajas producidas</dt>
+                      <dd className="text-right font-medium text-banex-800">
+                        {totalCajasProducidas.toLocaleString('es')}
+                      </dd>
+                      <dt className="text-gray-500">Cajas 20kg producidas</dt>
+                      <dd className="text-right font-medium text-banex-800">
+                        {totalCajas20kgProducidas.toLocaleString('es', { maximumFractionDigits: 2 })}
+                      </dd>
+                      <dt className="text-gray-500">Pallets producidos</dt>
+                      <dd className="text-right font-medium text-banex-800">
+                        {totalPalletsProducidos.toLocaleString('es', { maximumFractionDigits: 2 })}
+                      </dd>
+                      <dt className="text-gray-500">Faltante/Sobrante cajas</dt>
+                      <dd className={`text-right font-medium ${totalFaltanteCajas > 0 ? 'text-red-600' : 'text-banex-700'}`}>
+                        {totalFaltanteCajas > 0 ? `Faltan ${totalFaltanteCajas}` : `Cumplido (+${-totalFaltanteCajas})`}
+                      </dd>
+                      <dt className="text-gray-500">Faltante/Sobrante cajas 20kg</dt>
+                      <dd className={`text-right font-medium ${totalFaltanteCajas20kg > 0 ? 'text-red-600' : 'text-banex-700'}`}>
+                        {totalFaltanteCajas20kg > 0
+                          ? `Faltan ${totalFaltanteCajas20kg.toFixed(2)}`
+                          : `Cumplido (+${(-totalFaltanteCajas20kg).toFixed(2)})`}
+                      </dd>
+                      <dt className="text-gray-500">Faltante/Sobrante pallets</dt>
+                      <dd className={`text-right font-medium ${totalFaltantePallets > 0 ? 'text-red-600' : 'text-banex-700'}`}>
+                        {totalFaltantePallets > 0
+                          ? `Faltan ${totalFaltantePallets.toFixed(2)}`
+                          : `Cumplido (+${(-totalFaltantePallets).toFixed(2)})`}
+                      </dd>
+                    </dl>
+                  </div>
+                </>
+              )}
+            </div>
+  
+            {escritura && <AddPlanItemForm planId={plan.id} existentes={planReferencias} onAdded={refetch} />}
+  
+            {adicionales.length > 0 && (
+              <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 shadow-sm">
+                <h3 className="mb-2 text-sm font-semibold text-amber-900">Producido sin plan asignado</h3>
+                <p className="mb-2 text-xs text-amber-800">
+                  Se están agregando solas a la tabla de arriba, con meta en 0 pallets/cajas.
+                </p>
+                <div className="flex flex-col gap-1.5">
+                  {adicionales.map(([referencia, cajas]) => (
+                    <div key={referencia} className="rounded-lg bg-white px-3 py-2 text-sm shadow-sm">
+                      <strong className="text-gray-900">{referencia}</strong>
+                      <span className="text-gray-500"> — {cajas} cajas producidas, no estaba en el plan</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
+        )}
         </>
       )}
     </div>
