@@ -3,6 +3,7 @@ import { supabase } from './supabaseClient'
 import { leerCacheLocal } from './consultaConCache'
 import { getIsoWeek, getIsoYear } from './isoWeek'
 import { fincasEquivalentes } from './fincasUnificadas'
+import { CANASTILLA_KG } from '../types/produccion'
 
 export interface RacimosPorEdad {
   7: number
@@ -20,6 +21,10 @@ export interface ResumenSemana {
   racimosPorEdad: RacimosPorEdad
   cajas20kg: number
   cajasCajaACaja: number
+  // Para Merma (Reporte de novedades): kilos de canastillas + kilos de
+  // fruta no vendida, mismo cálculo que ya usa aggregations.ts.
+  kilosCanastillas: number
+  kilosFrutaNoVendida: number
 }
 
 export interface ResumenGeneral {
@@ -35,6 +40,8 @@ export interface RangoResumen {
   racimosPorEdad: RacimosPorEdad
   cajas20kg: number
   cajasCajaACaja: number
+  kilosCanastillas: number
+  kilosFrutaNoVendida: number
 }
 
 const CERO_POR_EDAD: RacimosPorEdad = { 7: 0, 8: 0, 9: 0, 10: 0, 11: 0, 12: 0 }
@@ -54,6 +61,8 @@ export function sumarRangoSemanas(
   const porEdad: RacimosPorEdad = { ...CERO_POR_EDAD }
   let cajas20kg = 0
   let cajasCajaACaja = 0
+  let kilosCanastillas = 0
+  let kilosFrutaNoVendida = 0
   for (const s of porSemana ?? []) {
     if (s.anio !== anio || s.semana < desde || s.semana > hasta) continue
     if (fincasValidas && !fincasValidas.includes(s.finca)) continue
@@ -65,22 +74,26 @@ export function sumarRangoSemanas(
     porEdad[12] += s.racimosPorEdad[12]
     cajas20kg += s.cajas20kg
     cajasCajaACaja += s.cajasCajaACaja
+    kilosCanastillas += s.kilosCanastillas
+    kilosFrutaNoVendida += s.kilosFrutaNoVendida
   }
   const racimosTotal = porEdad[7] + porEdad[8] + porEdad[9] + porEdad[10] + porEdad[11] + porEdad[12]
-  return { racimosTotal, racimosPorEdad: porEdad, cajas20kg, cajasCajaACaja }
+  return { racimosTotal, racimosPorEdad: porEdad, cajas20kg, cajasCajaACaja, kilosCanastillas, kilosFrutaNoVendida }
 }
 
-// _v4 porque ahora cada entrada de `porSemana` también trae cajasCajaACaja
-// (antes solo cajas20kg) — un caché viejo no traería ese campo.
-const CLAVE_CACHE = 'approban_cache_resumen_general_v4'
+// _v5 porque ahora cada entrada de `porSemana` también trae kilosCanastillas
+// y kilosFrutaNoVendida (antes solo cajas20kg/cajasCajaACaja) — un caché
+// viejo no traería esos campos.
+const CLAVE_CACHE = 'approban_cache_resumen_general_v5'
 const TAMANO_PAGINA = 1000
 
 function cacheValida(valor: ResumenGeneral | null): valor is ResumenGeneral {
   return !!valor && Array.isArray(valor.porSemana)
 }
 
-/** Suma racimos cosechados por edad (7-12 semanas), cajas de 20kg y cajas
- * caja a caja (cantidad_cajas, sin convertir) de TODAS las producciones
+/** Suma racimos cosechados por edad (7-12 semanas), cajas de 20kg, cajas
+ * caja a caja (cantidad_cajas, sin convertir) y kilos de merma
+ * (canastillas + fruta no vendida) de TODAS las producciones
  * (todo el histórico), agrupado por finca+año+semana, paginado con
  * `.order('id')` como desempate estable — igual que el resto de consultas
  * sobre `producciones` que ya superan las 1000 filas por página de
@@ -92,7 +105,7 @@ async function calcular(): Promise<ResumenGeneral> {
     const { data, error } = await supabase
       .from('producciones')
       .select(
-        'fecha, semana, finca, racimos_semana_7, racimos_semana_8, racimos_semana_9, racimos_semana_10, racimos_semana_11, racimos_semana_12, items:produccion_items(cajas_20kg, cantidad_cajas)',
+        'fecha, semana, finca, racimos_semana_7, racimos_semana_8, racimos_semana_9, racimos_semana_10, racimos_semana_11, racimos_semana_12, canastillas, fruta_no_vendida, items:produccion_items(cajas_20kg, cantidad_cajas)',
       )
       .order('id')
       .range(desde, desde + TAMANO_PAGINA - 1)
@@ -102,7 +115,16 @@ async function calcular(): Promise<ResumenGeneral> {
       const semana = fila.semana ?? getIsoWeek(fila.fecha)
       const clave = `${fila.finca}-${anio}-${semana}`
       const acumulado =
-        porSemana.get(clave) ?? { anio, semana, finca: fila.finca, racimosPorEdad: { ...CERO_POR_EDAD }, cajas20kg: 0, cajasCajaACaja: 0 }
+        porSemana.get(clave) ?? {
+          anio,
+          semana,
+          finca: fila.finca,
+          racimosPorEdad: { ...CERO_POR_EDAD },
+          cajas20kg: 0,
+          cajasCajaACaja: 0,
+          kilosCanastillas: 0,
+          kilosFrutaNoVendida: 0,
+        }
 
       acumulado.racimosPorEdad[7] += fila.racimos_semana_7 ?? 0
       acumulado.racimosPorEdad[8] += fila.racimos_semana_8 ?? 0
@@ -114,6 +136,8 @@ async function calcular(): Promise<ResumenGeneral> {
         acumulado.cajas20kg += item.cajas_20kg ?? 0
         acumulado.cajasCajaACaja += item.cantidad_cajas ?? 0
       }
+      acumulado.kilosCanastillas += (fila.canastillas ?? 0) * CANASTILLA_KG
+      acumulado.kilosFrutaNoVendida += (fila.fruta_no_vendida ?? 0) * CANASTILLA_KG
 
       porSemana.set(clave, acumulado)
     }
