@@ -44,3 +44,18 @@ export function usePlanesDia(fecha: string) {
 
   return { planes, loading, error, refetch }
 }
+
+/** Trae de una sola vez los planes diarios (con sus items) de todas las
+ * fincas entre dos fechas — sin caché ni paginación, para una pantalla que
+ * necesita varios días a la vez (p. ej. una semana) en vez de un día
+ * puntual como `usePlanesDia`. Mismo patrón que
+ * `obtenerTransporteEntreFechas` en `useTransporteDia.ts`. */
+export async function obtenerPlanesDiaEntreFechas(desde: string, hasta: string): Promise<PlanDia[]> {
+  const { data, error } = await supabase
+    .from('planes_dia')
+    .select('*, items:plan_dia_items(*)')
+    .gte('fecha', desde)
+    .lte('fecha', hasta)
+  if (error) throw new Error(error.message)
+  return data ?? []
+}

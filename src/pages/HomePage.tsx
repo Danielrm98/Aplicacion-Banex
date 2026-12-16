@@ -119,6 +119,7 @@ const DESCRIPCIONES: Record<string, string> = {
   '/ranking-marcas': 'Cumplimiento de cajas por marca frente al plan.',
   '/catalogo': 'Fincas, marcas, usuarios y demás datos maestros.',
   '/novedades': 'Alertas de datos fuera de lo normal por finca, semana a semana.',
+  '/flete-falso': 'Pallets producidos vs. cupos de transporte, por finca y día.',
 }
 
 // Agrupa los accesos rápidos en carpetas temáticas, para que la landing no
@@ -127,7 +128,7 @@ const DESCRIPCIONES: Record<string, string> = {
 const GRUPOS: { id: string; titulo: string; icono: string; rutas: string[] }[] = [
   { id: 'produccion', titulo: 'Producción', icono: '🌾', rutas: ['/registrar', '/plan', '/plan-general', '/venta-canastillas'] },
   { id: 'inventario', titulo: 'Inventario de fruta', icono: '📦', rutas: ['/registro-embolse', '/control-barcadilla', '/registro-repique'] },
-  { id: 'logistica', titulo: 'Logística y Transporte', icono: '🚚', rutas: ['/transporte'] },
+  { id: 'logistica', titulo: 'Logística y Transporte', icono: '🚚', rutas: ['/transporte', '/flete-falso'] },
   {
     id: 'generales',
     titulo: 'Generales',
