@@ -11,3 +11,11 @@ export function fincasEquivalentes(finca: string): string[] {
     .map(([nombreViejo]) => nombreViejo)
   return [finca, ...viejas]
 }
+
+/** Es uno de los nombres viejos ya unificados (GOLONDRINA NUEVA, GOLONDRINA
+ * VIEJA, LAS DELICIAS) — para ocultarlos como fincas propias en pantallas
+ * que listan el catálogo completo (su producción histórica se sigue
+ * contando, pero ya bajo el nombre destino, vía fincasEquivalentes). */
+export function esFincaUnificadaVieja(finca: string): boolean {
+  return finca in FINCAS_UNIFICADAS
+}

@@ -49,7 +49,7 @@ function celda(
 export interface FilaCumplimientoCajas {
   finca: string
   estimadas: number
-  dias: number[] // Lunes..Sábado, 6 valores
+  dias: number[] // mismo orden y largo que DatosCumplimientoCajas.diasLabels
   total: number
   cumplimiento: number | null
   faltante: number
@@ -59,13 +59,17 @@ export interface FilaCumplimientoCajas {
 export interface DatosCumplimientoCajas {
   semana: number
   anio: number
+  // Lunes..Sábado siempre; con un "Domingo" al inicio cuando esa finca
+  // registró corte el domingo anterior a este lunes con el número de esta
+  // semana (el equipo a veces adelanta el domingo como si ya fuera de la
+  // semana siguiente) — ver CumplimientoSemanalTab. `filas[].dias` y
+  // `totalDias` tienen el mismo largo que `diasLabels`.
+  diasLabels: string[]
   filas: FilaCumplimientoCajas[]
   totalEstimadas: number
   totalDias: number[]
   totalGeneral: number
 }
-
-const DIAS_LABEL = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado']
 
 const COL_FINCA = 150
 const COL_EST = 100
@@ -78,12 +82,12 @@ const ALTO_FILA = 26
 const ALTO_HEADER = 40
 const ALTO_TITULO = 46
 
-function anchoTabla1(): number {
-  return COL_FINCA + COL_EST + COL_DIA * 6 + COL_TOTAL + COL_PCT + COL_FALTANTE + COL_FINALIZO
+function anchoTabla1(cantidadDias: number): number {
+  return COL_FINCA + COL_EST + COL_DIA * cantidadDias + COL_TOTAL + COL_PCT + COL_FALTANTE + COL_FINALIZO
 }
 
 function dibujarTabla1(ctx: CanvasRenderingContext2D, datos: DatosCumplimientoCajas): number {
-  const ancho = anchoTabla1()
+  const ancho = anchoTabla1(datos.diasLabels.length)
   let y = 0
 
   celda(ctx, 0, y, ancho, ALTO_TITULO, {
@@ -96,8 +100,16 @@ function dibujarTabla1(ctx: CanvasRenderingContext2D, datos: DatosCumplimientoCa
   y += ALTO_TITULO
 
   let x = 0
-  const encabezados = ['Fincas', 'Cajas 20kg\nestimadas', ...DIAS_LABEL, 'Total', '% cumpl.', 'Faltante/\nexceso', '¿Finalizó\nsemana?']
-  const anchos = [COL_FINCA, COL_EST, ...Array(6).fill(COL_DIA), COL_TOTAL, COL_PCT, COL_FALTANTE, COL_FINALIZO]
+  const encabezados = [
+    'Fincas',
+    'Cajas 20kg\nestimadas',
+    ...datos.diasLabels,
+    'Total',
+    '% cumpl.',
+    'Faltante/\nexceso',
+    '¿Finalizó\nsemana?',
+  ]
+  const anchos = [COL_FINCA, COL_EST, ...Array(datos.diasLabels.length).fill(COL_DIA), COL_TOTAL, COL_PCT, COL_FALTANTE, COL_FINALIZO]
   for (let i = 0; i < encabezados.length; i++) {
     const lineas = encabezados[i].split('\n')
     celda(ctx, x, y, anchos[i], ALTO_HEADER, { texto: '', bg: COLOR_HEADER_BG })
@@ -175,7 +187,7 @@ function dibujarTabla1(ctx: CanvasRenderingContext2D, datos: DatosCumplimientoCa
 }
 
 export async function generarImagenCumplimientoCajas(datos: DatosCumplimientoCajas): Promise<File> {
-  const ancho = anchoTabla1()
+  const ancho = anchoTabla1(datos.diasLabels.length)
   const alto = ALTO_TITULO + ALTO_HEADER + (datos.filas.length + 1) * ALTO_FILA + 1
   const canvas = document.createElement('canvas')
   canvas.width = ancho

@@ -3,7 +3,7 @@ import { useFincas } from '../lib/useFincas'
 import { useProducciones } from '../lib/useProducciones'
 import { usePlanCajas20kgPorSemana, sumarRangoPlanCajas20kg } from '../lib/usePlanCajas20kgPorSemana'
 import { useCierresSemana } from '../lib/useCierresSemana'
-import { fincasEquivalentes } from '../lib/fincasUnificadas'
+import { fincasEquivalentes, esFincaUnificadaVieja } from '../lib/fincasUnificadas'
 import { posicionFinca } from '../lib/ordenFincas'
 import { getIsoWeek, anioDeSemana, fechaDeSemanaIso, semanaAnterior } from '../lib/isoWeek'
 import { resumenPorRegistro, ratioMermaPorFinca, type ResumenRegistro, type PuntoRatioMermaFinca } from '../lib/aggregations'
@@ -51,7 +51,10 @@ export default function CumplimientoSemanalTab() {
   const [anio, setAnio] = useState<number>(() => new Date().getFullYear())
 
   const fincasOrdenadas = useMemo(
-    () => [...fincas].sort((a, b) => posicionFinca(a.nombre) - posicionFinca(b.nombre)),
+    () =>
+      fincas
+        .filter((f) => !esFincaUnificadaVieja(f.nombre))
+        .sort((a, b) => posicionFinca(a.nombre) - posicionFinca(b.nombre)),
     [fincas],
   )
 
@@ -72,33 +75,52 @@ export default function CumplimientoSemanalTab() {
   )
 
   // Tabla 1: plan de cajas 20kg vs lo cortado cada día de la semana.
-  const filasCumplimiento = useMemo(() => {
-    const fechasDias = Array.from({ length: 6 }, (_, i) => fechaDeSemanaIso(anio, semana, i))
+  // El domingo normalmente no se corta, pero cuando sí se registra, el
+  // equipo ya lo anota con el número de ESTA semana (la que empieza el
+  // lunes siguiente) en vez de la semana ISO a la que pertenece ese
+  // domingo por calendario — por eso se busca aparte, con la fecha del día
+  // anterior al lunes de esta semana, y se muestra primero si alguna finca
+  // tiene algo ahí.
+  const fechaDomingoAnterior = fechaDeSemanaIso(anio, semana, -1)
+  const fechasLunesASabado = useMemo(() => Array.from({ length: 6 }, (_, i) => fechaDeSemanaIso(anio, semana, i)), [anio, semana])
+
+  const filasBase = useMemo(() => {
     return fincasOrdenadas.map((finca) => {
       const equivalentes = fincasEquivalentes(finca.nombre)
       const registrosFinca = registrosSemana.filter((r) => equivalentes.includes(r.finca))
-      const dias = fechasDias.map((fecha) =>
+      const cajasDe = (fecha: string) =>
         registrosFinca
           .filter((r) => r.fecha === fecha)
-          .reduce((suma, r) => suma + r.items.reduce((s, it) => s + it.cajas_20kg, 0), 0),
-      )
+          .reduce((suma, r) => suma + r.items.reduce((s, it) => s + it.cajas_20kg, 0), 0)
+      const cajasDomingo = cajasDe(fechaDomingoAnterior)
+      const diasLunesASabado = fechasLunesASabado.map(cajasDe)
+      return { finca: finca.nombre, cajasDomingo, diasLunesASabado }
+    })
+  }, [fincasOrdenadas, registrosSemana, fechaDomingoAnterior, fechasLunesASabado])
+
+  const hayDomingo = filasBase.some((f) => f.cajasDomingo > 0)
+  const diasLabels = hayDomingo ? ['Domingo', ...DIAS_LABEL] : DIAS_LABEL
+
+  const filasCumplimiento = useMemo(() => {
+    return filasBase.map(({ finca, cajasDomingo, diasLunesASabado }) => {
+      const dias = hayDomingo ? [cajasDomingo, ...diasLunesASabado] : diasLunesASabado
       const total = dias.reduce((s, v) => s + v, 0)
-      const estimadas = sumarRangoPlanCajas20kg(planResumen?.porSemana, anio, semana, semana, finca.nombre).cajas20kgPlan
+      const estimadas = sumarRangoPlanCajas20kg(planResumen?.porSemana, anio, semana, semana, finca).cajas20kgPlan
       const cumplimiento = estimadas > 0 ? (total / estimadas) * 100 : null
       return {
-        finca: finca.nombre,
+        finca,
         estimadas,
         dias,
         total,
         cumplimiento,
         faltante: estimadas - total,
-        finalizado: estaFinalizado(anio, semana, finca.nombre),
+        finalizado: estaFinalizado(anio, semana, finca),
       }
     })
-  }, [fincasOrdenadas, registrosSemana, planResumen, anio, semana, estaFinalizado])
+  }, [filasBase, hayDomingo, planResumen, anio, semana, estaFinalizado])
 
   const totalEstimadas = filasCumplimiento.reduce((s, f) => s + f.estimadas, 0)
-  const totalDias = DIAS_LABEL.map((_, i) => filasCumplimiento.reduce((s, f) => s + f.dias[i], 0))
+  const totalDias = diasLabels.map((_, i) => filasCumplimiento.reduce((s, f) => s + f.dias[i], 0))
   const totalGeneral = filasCumplimiento.reduce((s, f) => s + f.total, 0)
   const pctTotal = totalEstimadas > 0 ? (totalGeneral / totalEstimadas) * 100 : null
 
@@ -180,6 +202,7 @@ export default function CumplimientoSemanalTab() {
     const datos: DatosCumplimientoCajas = {
       semana,
       anio,
+      diasLabels,
       filas: filasCumplimiento,
       totalEstimadas,
       totalDias,
@@ -250,7 +273,7 @@ export default function CumplimientoSemanalTab() {
               <tr className="border-b border-gray-200 bg-gray-50 text-left text-gray-500">
                 <th className="py-1.5 px-2 font-medium">Finca</th>
                 <th className="py-1.5 px-2 font-medium">Cajas 20kg est.</th>
-                {DIAS_LABEL.map((d) => (
+                {diasLabels.map((d) => (
                   <th key={d} className="py-1.5 px-2 font-medium">
                     {d}
                   </th>
