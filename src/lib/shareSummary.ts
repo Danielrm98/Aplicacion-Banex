@@ -125,8 +125,8 @@ export function mensajeWhatsapp(r: RegistroResumenCompartir): string {
   lineas.push(`*DÍA:* ${diaSemana(r.fecha).toUpperCase()}`)
   lineas.push(`*FECHA:* ${r.fecha}`)
   lineas.push(`*FIN CORTE:* ${r.horaFinalizacion ?? ''}`)
-  lineas.push(`*CANASTILLAS:* ${r.canastillas}`)
-  lineas.push(`*FRUTA NO VENDIDA:* ${r.frutaNoVendida}`)
+  lineas.push(`*CANASTILLAS:* ${r.canastillas.toFixed(2)}`)
+  lineas.push(`*FRUTA NO VENDIDA:* ${r.frutaNoVendida.toFixed(2)}`)
 
   if (r.areaRecorrida !== null) {
     const total = r.areaTotal !== null ? r.areaTotal : '—'

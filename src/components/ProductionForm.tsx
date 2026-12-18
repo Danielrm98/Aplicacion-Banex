@@ -147,6 +147,18 @@ export default function ProductionForm({
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
+  // El operario digita kilos; `header.canastillas`/`header.fruta_no_vendida`
+  // (lo que de verdad se guarda, en canastillas de 19 kg) se calcula solo a
+  // partir de eso. El texto se guarda aparte (no se deriva de vuelta
+  // multiplicando canastillas × 19) para no mostrar ruido de punto flotante
+  // mientras el operario escribe.
+  const [kilosCanastillasTexto, setKilosCanastillasTexto] = useState<string>(() =>
+    header.canastillas ? String(Math.round(header.canastillas * CANASTILLA_KG * 100) / 100) : '',
+  )
+  const [kilosFrutaNoVendidaTexto, setKilosFrutaNoVendidaTexto] = useState<string>(() =>
+    header.fruta_no_vendida ? String(Math.round(header.fruta_no_vendida * CANASTILLA_KG * 100) / 100) : '',
+  )
+
   const { registros: registrosSemana, refetch: refetchSemana } = useProducciones({
     semana: header.semana,
     finca: header.finca,
@@ -197,6 +209,8 @@ export default function ProductionForm({
     setHeader({ ...emptyHeader, finca, fecha, semana: getIsoWeek(fecha) })
     setItems([emptyItem()])
     setTransportes([])
+    setKilosCanastillasTexto('')
+    setKilosFrutaNoVendidaTexto('')
   }
 
   // Cuando el registro que estaba pendiente de esta finca y fecha se resuelve
@@ -223,6 +237,18 @@ export default function ProductionForm({
 
   function updateHeader<K extends keyof ProduccionHeaderInput>(field: K, value: ProduccionHeaderInput[K]) {
     setHeader((prev) => ({ ...prev, [field]: value }))
+  }
+
+  function actualizarKilosCanastillas(texto: string) {
+    setKilosCanastillasTexto(texto)
+    const kilos = Number(texto)
+    updateHeader('canastillas', texto === '' || Number.isNaN(kilos) ? 0 : kilos / CANASTILLA_KG)
+  }
+
+  function actualizarKilosFrutaNoVendida(texto: string) {
+    setKilosFrutaNoVendidaTexto(texto)
+    const kilos = Number(texto)
+    updateHeader('fruta_no_vendida', texto === '' || Number.isNaN(kilos) ? 0 : kilos / CANASTILLA_KG)
   }
 
   const totalRacimos = SEMANAS_RACIMO.reduce((sum, semana) => sum + (header[campoRacimo(semana)] || 0), 0)
@@ -645,39 +671,39 @@ export default function ProductionForm({
       <div>
         <SectionHeading>Canastillas</SectionHeading>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-          <Field label="Canastillas generadas">
+          <Field label="Kilos de canastillas">
             <input
               type="number"
               min={0}
-              step="1"
-              value={header.canastillas || ''}
-              onChange={(e) => updateHeader('canastillas', Number(e.target.value))}
+              step="0.01"
+              value={kilosCanastillasTexto}
+              onChange={(e) => actualizarKilosCanastillas(e.target.value)}
               className={inputClass}
             />
           </Field>
-          <Field label="Total kilos (canastillas)">
+          <Field label="Canastillas (19.00 kg c/u)">
             <input
               type="text"
               disabled
-              value={kilosCanastillas.toFixed(2)}
+              value={header.canastillas ? header.canastillas.toFixed(2) : '0.00'}
               className={`${inputClass} bg-gray-50`}
             />
           </Field>
-          <Field label="Fruta no vendida">
+          <Field label="Kilos de fruta no vendida">
             <input
               type="number"
               min={0}
-              step="1"
-              value={header.fruta_no_vendida || ''}
-              onChange={(e) => updateHeader('fruta_no_vendida', Number(e.target.value))}
+              step="0.01"
+              value={kilosFrutaNoVendidaTexto}
+              onChange={(e) => actualizarKilosFrutaNoVendida(e.target.value)}
               className={inputClass}
             />
           </Field>
-          <Field label="Total kilos (fruta no vendida)">
+          <Field label="Fruta no vendida (19.00 kg c/u)">
             <input
               type="text"
               disabled
-              value={kilosFrutaNoVendida.toFixed(2)}
+              value={header.fruta_no_vendida ? header.fruta_no_vendida.toFixed(2) : '0.00'}
               className={`${inputClass} bg-gray-50`}
             />
           </Field>

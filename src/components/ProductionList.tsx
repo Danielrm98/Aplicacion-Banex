@@ -53,6 +53,10 @@ interface HeaderDraft {
   notas: string
 }
 
+function textoKilosDe(canastillas: number): string {
+  return canastillas ? String(Math.round(canastillas * CANASTILLA_KG * 100) / 100) : ''
+}
+
 function headerDraftDe(registro: Produccion): HeaderDraft {
   return {
     fecha: registro.fecha,
@@ -145,6 +149,8 @@ function RegistroCard({
   const [agregandoTransporte, setAgregandoTransporte] = useState(false)
   const [headerDraft, setHeaderDraft] = useState<HeaderDraft>(() => headerDraftDe(registro))
   const [headerError, setHeaderError] = useState<string | null>(null)
+  const [kilosCanastillasTexto, setKilosCanastillasTexto] = useState<string>(() => textoKilosDe(registro.canastillas))
+  const [kilosFrutaNoVendidaTexto, setKilosFrutaNoVendidaTexto] = useState<string>(() => textoKilosDe(registro.fruta_no_vendida))
   const racimosSource = editingHeader ? headerDraft : registro
   const areaTotal = fincas.find((f) => f.nombre === racimosSource.finca)?.hectareas ?? null
   const areaRecorrida = racimosSource.area_recorrida
@@ -176,9 +182,23 @@ function RegistroCard({
 
   function startEditHeader() {
     setHeaderDraft(headerDraftDe(registro))
+    setKilosCanastillasTexto(textoKilosDe(registro.canastillas))
+    setKilosFrutaNoVendidaTexto(textoKilosDe(registro.fruta_no_vendida))
     setHeaderError(null)
     setEditingHeader(true)
     setExpanded(true)
+  }
+
+  function actualizarKilosCanastillas(texto: string) {
+    setKilosCanastillasTexto(texto)
+    const kilos = Number(texto)
+    setHeaderDraft((d) => ({ ...d, canastillas: texto === '' || Number.isNaN(kilos) ? 0 : kilos / CANASTILLA_KG }))
+  }
+
+  function actualizarKilosFrutaNoVendida(texto: string) {
+    setKilosFrutaNoVendidaTexto(texto)
+    const kilos = Number(texto)
+    setHeaderDraft((d) => ({ ...d, fruta_no_vendida: texto === '' || Number.isNaN(kilos) ? 0 : kilos / CANASTILLA_KG }))
   }
 
   async function saveHeader() {
@@ -449,37 +469,39 @@ function RegistroCard({
 
               <Seccion titulo="Canastillas">
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <MiniField label="Cantidad">
+                  <MiniField label="Kilos de canastillas">
                     <input
                       type="number"
                       min={0}
-                      value={headerDraft.canastillas || ''}
-                      onChange={(e) => setHeaderDraft((d) => ({ ...d, canastillas: Number(e.target.value) }))}
+                      step="0.01"
+                      value={kilosCanastillasTexto}
+                      onChange={(e) => actualizarKilosCanastillas(e.target.value)}
                       className={smallInput}
                     />
                   </MiniField>
-                  <MiniField label="Kilos (calc.)">
+                  <MiniField label="Canastillas (calc.)">
                     <input
                       type="text"
                       disabled
-                      value={kilosCanastillas.toFixed(2)}
+                      value={headerDraft.canastillas ? headerDraft.canastillas.toFixed(2) : '0.00'}
                       className={`${smallInput} bg-gray-50`}
                     />
                   </MiniField>
-                  <MiniField label="Fruta no vendida">
+                  <MiniField label="Kilos de fruta no vendida">
                     <input
                       type="number"
                       min={0}
-                      value={headerDraft.fruta_no_vendida || ''}
-                      onChange={(e) => setHeaderDraft((d) => ({ ...d, fruta_no_vendida: Number(e.target.value) }))}
+                      step="0.01"
+                      value={kilosFrutaNoVendidaTexto}
+                      onChange={(e) => actualizarKilosFrutaNoVendida(e.target.value)}
                       className={smallInput}
                     />
                   </MiniField>
-                  <MiniField label="Kilos (calc.)">
+                  <MiniField label="Fruta no vendida (calc.)">
                     <input
                       type="text"
                       disabled
-                      value={kilosFrutaNoVendida.toFixed(2)}
+                      value={headerDraft.fruta_no_vendida ? headerDraft.fruta_no_vendida.toFixed(2) : '0.00'}
                       className={`${smallInput} bg-gray-50`}
                     />
                   </MiniField>

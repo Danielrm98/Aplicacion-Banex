@@ -280,7 +280,7 @@ function TablaResumenCanastillas({ filas, loading }: { filas: FilaResumenCanasti
           {filas.map((f) => (
             <tr key={f.finca} className="border-b border-gray-100 text-center">
               <td className="px-3 py-1.5 text-left font-medium text-gray-900">{f.finca}</td>
-              <td className="px-2 py-1.5">{f.reportadas.toLocaleString('es')}</td>
+              <td className="px-2 py-1.5">{f.reportadas.toLocaleString('es', { maximumFractionDigits: 2 })}</td>
               <td className="px-2 py-1.5">{f.vendidasEmbarque.toLocaleString('es')}</td>
               <td className="px-2 py-1.5">{f.entregadas.toLocaleString('es')}</td>
               <td className="px-2 py-1.5">{f.vendidasRepique.toLocaleString('es')}</td>
@@ -291,7 +291,7 @@ function TablaResumenCanastillas({ filas, loading }: { filas: FilaResumenCanasti
         <tfoot>
           <tr className="border-t-2 border-banex-100 bg-banex-50/50 text-center font-semibold text-banex-800">
             <td className="px-3 py-1.5 text-left">TOTALES</td>
-            <td className="px-2 py-1.5">{totales.reportadas.toLocaleString('es')}</td>
+            <td className="px-2 py-1.5">{totales.reportadas.toLocaleString('es', { maximumFractionDigits: 2 })}</td>
             <td className="px-2 py-1.5">{totales.vendidasEmbarque.toLocaleString('es')}</td>
             <td className="px-2 py-1.5">{totales.entregadas.toLocaleString('es')}</td>
             <td className="px-2 py-1.5">{totales.vendidasRepique.toLocaleString('es')}</td>
@@ -413,7 +413,7 @@ function VistaFinca({
             <ResumenTarjeta
               titulo="Disponible (acumulado)"
               valor={disponible}
-              detalle={`${totalProducidoHistorico.toLocaleString('es')} producidas − ${totalVendidoHistorico.toLocaleString('es')} vendidas − ${totalObsequioHistorico.toLocaleString('es')} obsequio, desde semana 37/2026`}
+              detalle={`${totalProducidoHistorico.toLocaleString('es', { maximumFractionDigits: 2 })} producidas − ${totalVendidoHistorico.toLocaleString('es')} vendidas − ${totalObsequioHistorico.toLocaleString('es')} obsequio, desde semana 37/2026`}
               destacado
               alerta={disponible < 0}
             />
@@ -542,7 +542,7 @@ function ConsolidadoGlobal({ semana, anio }: { semana: number; anio: number }) {
                   <td className="px-4 py-2 font-medium text-gray-900">
                     Semana {f.semana}/{f.anio}
                   </td>
-                  <td className="px-2 py-2 text-right text-gray-700">{f.generadas.toLocaleString('es')}</td>
+                  <td className="px-2 py-2 text-right text-gray-700">{f.generadas.toLocaleString('es', { maximumFractionDigits: 2 })}</td>
                   <td className="px-2 py-2 text-right text-gray-700">{f.vendidas.toLocaleString('es')}</td>
                   <td className="px-2 py-2 text-right text-gray-700">{f.obsequio.toLocaleString('es')}</td>
                   <td className="px-2 py-2 text-right text-purple-600">{f.repique.toLocaleString('es')}</td>
@@ -550,7 +550,7 @@ function ConsolidadoGlobal({ semana, anio }: { semana: number; anio: number }) {
                   <td
                     className={`px-4 py-2 text-right font-semibold ${f.existencia < 0 ? 'text-red-600' : 'text-banex-800'}`}
                   >
-                    {f.existencia.toLocaleString('es')}
+                    {f.existencia.toLocaleString('es', { maximumFractionDigits: 2 })}
                   </td>
                 </tr>
               )
@@ -587,7 +587,7 @@ function ResumenTarjeta({
     >
       <p className="text-xs font-medium tracking-wide text-gray-500 uppercase">{titulo}</p>
       <p className={`mt-1 text-2xl font-bold ${alerta ? 'text-red-700' : destacado ? 'text-banex-800' : 'text-gray-900'}`}>
-        {valor.toLocaleString('es')}
+        {valor.toLocaleString('es', { maximumFractionDigits: 2 })}
       </p>
       <p className="mt-1 text-xs text-gray-500">{detalle}</p>
     </div>

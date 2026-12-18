@@ -159,8 +159,8 @@ export default function ShareSummaryPanel({
 
               <CasillaSeccion titulo="Canastillas">
                 <div className="grid grid-cols-3 gap-1.5">
-                  <Casilla label="Cantidad" valor={resumen.canastillas} />
-                  <Casilla label="Fruta no vendida" valor={resumen.frutaNoVendida} />
+                  <Casilla label="Cantidad" valor={resumen.canastillas.toFixed(2)} />
+                  <Casilla label="Fruta no vendida" valor={resumen.frutaNoVendida.toFixed(2)} />
                 </div>
               </CasillaSeccion>
             </div>

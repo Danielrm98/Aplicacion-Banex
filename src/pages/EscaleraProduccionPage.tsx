@@ -463,7 +463,7 @@ function EscaleraTabla({ finca }: { finca: Finca }) {
                   <td className={celdaNeutra}>{m?.pesoNetoRacimo != null ? m.pesoNetoRacimo.toFixed(2) : '—'}</td>
                   <td className={celdaNeutra}>{m?.promedioManos != null ? m.promedioManos.toFixed(1) : '—'}</td>
                   <td className={celdaNeutra}>{m?.gradoPromedio != null ? m.gradoPromedio.toFixed(1) : '—'}</td>
-                  <td className={celdaNeutra}>{m ? m.canastillas.toLocaleString('es') : '—'}</td>
+                  <td className={celdaNeutra}>{m ? m.canastillas.toLocaleString('es', { maximumFractionDigits: 2 }) : '—'}</td>
                   <td className={celdaNeutra}>{m?.merma != null ? `${m.merma.toFixed(1)}%` : '—'}</td>
                   <td className={celdaNeutra}>{m ? m.racimosRecusados.toLocaleString('es') : '—'}</td>
                   <td className={celdaNeutra}>{m ? m.areaRecorrida.toLocaleString('es') : '—'}</td>

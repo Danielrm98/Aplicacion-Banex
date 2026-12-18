@@ -96,9 +96,9 @@ export function TablaRacimos({ filas }: { filas: ResumenDiaFinca[] }) {
                   <td className="py-1.5 pr-3">{f.racimosProcesados}</td>
                   <td className="py-1.5 pr-3">{f.gradoPromedio !== null ? f.gradoPromedio.toFixed(1) : '—'}</td>
                   <td className="py-1.5 pr-3">{f.promedioManos !== null ? f.promedioManos.toFixed(1) : '—'}</td>
-                  <td className="py-1.5 pr-3">{f.canastillas}</td>
+                  <td className="py-1.5 pr-3">{f.canastillas.toFixed(2)}</td>
                   <td className="py-1.5 pr-3">{f.kilosCanastillas.toFixed(2)}</td>
-                  <td className="py-1.5 pr-3">{f.frutaNoVendida}</td>
+                  <td className="py-1.5 pr-3">{f.frutaNoVendida.toFixed(2)}</td>
                   <td className="py-1.5 pr-3">{f.kilosFrutaNoVendida.toFixed(2)}</td>
                   <td className="py-1.5 pr-3">{f.pesoNetoRacimo !== null ? f.pesoNetoRacimo.toFixed(2) : '—'}</td>
                   <td className="py-1.5 pr-3">{f.ratio !== null ? f.ratio.toFixed(2) : '—'}</td>
