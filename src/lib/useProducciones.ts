@@ -33,7 +33,7 @@ function claveCache(filtros: Filtros): string {
  * Reportes/Historial. El `.order('id')` extra es obligatorio: sin un
  * segundo criterio de orden fijo, dos filas con la misma fecha podían caer
  * en cualquier página y perderse o duplicarse entre una y otra. */
-async function traerTodasLasProducciones(filtros: Filtros): Promise<Produccion[]> {
+export async function traerTodasLasProducciones(filtros: Filtros): Promise<Produccion[]> {
   const todas: Produccion[] = []
   let desde = 0
   for (;;) {
