@@ -290,13 +290,13 @@ export default function CumplimientoSemanalTab() {
                 return (
                   <tr key={fila.finca} className="border-b border-gray-100">
                     <td className="py-1.5 px-2 font-medium text-gray-900">{fila.finca}</td>
-                    <td className="py-1.5 px-2">{fila.estimadas.toLocaleString('es')}</td>
+                    <td className="py-1.5 px-2">{fila.estimadas.toLocaleString('es', { maximumFractionDigits: 0 })}</td>
                     {fila.dias.map((v, i) => (
                       <td key={i} className="py-1.5 px-2">
-                        {v > 0 ? v.toLocaleString('es') : ''}
+                        {v > 0 ? v.toLocaleString('es', { maximumFractionDigits: 0 }) : ''}
                       </td>
                     ))}
-                    <td className="py-1.5 px-2 font-semibold">{fila.total.toLocaleString('es')}</td>
+                    <td className="py-1.5 px-2 font-semibold">{fila.total.toLocaleString('es', { maximumFractionDigits: 0 })}</td>
                     <td className="py-1.5 px-2">
                       {fila.cumplimiento === null ? (
                         <span className="text-gray-400">—</span>
@@ -309,7 +309,9 @@ export default function CumplimientoSemanalTab() {
                       )}
                     </td>
                     <td className="py-1.5 px-2">
-                      {fila.faltante > 0 ? `-${fila.faltante.toLocaleString('es')}` : `+${(-fila.faltante).toLocaleString('es')}`}
+                      {fila.faltante > 0
+                        ? `-${fila.faltante.toLocaleString('es', { maximumFractionDigits: 0 })}`
+                        : `+${(-fila.faltante).toLocaleString('es', { maximumFractionDigits: 0 })}`}
                     </td>
                     <td className="py-1.5 px-2">
                       <button
@@ -331,13 +333,13 @@ export default function CumplimientoSemanalTab() {
             <tfoot>
               <tr className="border-t-2 border-banex-100 bg-banex-50/50 font-semibold text-banex-800">
                 <td className="py-1.5 px-2">Total</td>
-                <td className="py-1.5 px-2">{totalEstimadas.toLocaleString('es')}</td>
+                <td className="py-1.5 px-2">{totalEstimadas.toLocaleString('es', { maximumFractionDigits: 0 })}</td>
                 {totalDias.map((v, i) => (
                   <td key={i} className="py-1.5 px-2">
-                    {v.toLocaleString('es')}
+                    {v.toLocaleString('es', { maximumFractionDigits: 0 })}
                   </td>
                 ))}
-                <td className="py-1.5 px-2">{totalGeneral.toLocaleString('es')}</td>
+                <td className="py-1.5 px-2">{totalGeneral.toLocaleString('es', { maximumFractionDigits: 0 })}</td>
                 <td className="py-1.5 px-2">
                   {pctTotal === null ? (
                     '—'
@@ -349,8 +351,8 @@ export default function CumplimientoSemanalTab() {
                 </td>
                 <td className="py-1.5 px-2">
                   {totalEstimadas - totalGeneral > 0
-                    ? `-${(totalEstimadas - totalGeneral).toLocaleString('es')}`
-                    : `+${(totalGeneral - totalEstimadas).toLocaleString('es')}`}
+                    ? `-${(totalEstimadas - totalGeneral).toLocaleString('es', { maximumFractionDigits: 0 })}`
+                    : `+${(totalGeneral - totalEstimadas).toLocaleString('es', { maximumFractionDigits: 0 })}`}
                 </td>
                 <td className="py-1.5 px-2">—</td>
               </tr>

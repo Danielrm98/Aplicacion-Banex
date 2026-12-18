@@ -128,13 +128,13 @@ function dibujarTabla1(ctx: CanvasRenderingContext2D, datos: DatosCumplimientoCa
     const banda = idx % 2 === 1 ? COLOR_BANDA : '#ffffff'
     celda(ctx, x, y, COL_FINCA, ALTO_FILA, { texto: fila.finca, bg: banda, negrita: true, alineacion: 'left' })
     x += COL_FINCA
-    celda(ctx, x, y, COL_EST, ALTO_FILA, { texto: fila.estimadas.toLocaleString('es'), bg: banda })
+    celda(ctx, x, y, COL_EST, ALTO_FILA, { texto: fila.estimadas.toLocaleString('es', { maximumFractionDigits: 0 }), bg: banda })
     x += COL_EST
     for (const valor of fila.dias) {
-      celda(ctx, x, y, COL_DIA, ALTO_FILA, { texto: valor > 0 ? valor.toLocaleString('es') : '', bg: banda })
+      celda(ctx, x, y, COL_DIA, ALTO_FILA, { texto: valor > 0 ? valor.toLocaleString('es', { maximumFractionDigits: 0 }) : '', bg: banda })
       x += COL_DIA
     }
-    celda(ctx, x, y, COL_TOTAL, ALTO_FILA, { texto: fila.total.toLocaleString('es'), bg: banda, negrita: true })
+    celda(ctx, x, y, COL_TOTAL, ALTO_FILA, { texto: fila.total.toLocaleString('es', { maximumFractionDigits: 0 }), bg: banda, negrita: true })
     x += COL_TOTAL
     const cumplido = fila.cumplimiento !== null && fila.cumplimiento >= 99
     celda(ctx, x, y, COL_PCT, ALTO_FILA, {
@@ -145,7 +145,10 @@ function dibujarTabla1(ctx: CanvasRenderingContext2D, datos: DatosCumplimientoCa
     })
     x += COL_PCT
     celda(ctx, x, y, COL_FALTANTE, ALTO_FILA, {
-      texto: fila.faltante > 0 ? `-${fila.faltante.toLocaleString('es')}` : `+${(-fila.faltante).toLocaleString('es')}`,
+      texto:
+        fila.faltante > 0
+          ? `-${fila.faltante.toLocaleString('es', { maximumFractionDigits: 0 })}`
+          : `+${(-fila.faltante).toLocaleString('es', { maximumFractionDigits: 0 })}`,
       bg: banda,
     })
     x += COL_FALTANTE
@@ -157,13 +160,25 @@ function dibujarTabla1(ctx: CanvasRenderingContext2D, datos: DatosCumplimientoCa
   x = 0
   celda(ctx, x, y, COL_FINCA, ALTO_FILA, { texto: 'Total', bg: COLOR_GRUPO_BG, negrita: true, alineacion: 'left' })
   x += COL_FINCA
-  celda(ctx, x, y, COL_EST, ALTO_FILA, { texto: datos.totalEstimadas.toLocaleString('es'), bg: COLOR_GRUPO_BG, negrita: true })
+  celda(ctx, x, y, COL_EST, ALTO_FILA, {
+    texto: datos.totalEstimadas.toLocaleString('es', { maximumFractionDigits: 0 }),
+    bg: COLOR_GRUPO_BG,
+    negrita: true,
+  })
   x += COL_EST
   for (const valor of datos.totalDias) {
-    celda(ctx, x, y, COL_DIA, ALTO_FILA, { texto: valor.toLocaleString('es'), bg: COLOR_GRUPO_BG, negrita: true })
+    celda(ctx, x, y, COL_DIA, ALTO_FILA, {
+      texto: valor.toLocaleString('es', { maximumFractionDigits: 0 }),
+      bg: COLOR_GRUPO_BG,
+      negrita: true,
+    })
     x += COL_DIA
   }
-  celda(ctx, x, y, COL_TOTAL, ALTO_FILA, { texto: datos.totalGeneral.toLocaleString('es'), bg: COLOR_GRUPO_BG, negrita: true })
+  celda(ctx, x, y, COL_TOTAL, ALTO_FILA, {
+    texto: datos.totalGeneral.toLocaleString('es', { maximumFractionDigits: 0 }),
+    bg: COLOR_GRUPO_BG,
+    negrita: true,
+  })
   x += COL_TOTAL
   const pctTotal = datos.totalEstimadas > 0 ? (datos.totalGeneral / datos.totalEstimadas) * 100 : null
   celda(ctx, x, y, COL_PCT, ALTO_FILA, {
@@ -175,7 +190,10 @@ function dibujarTabla1(ctx: CanvasRenderingContext2D, datos: DatosCumplimientoCa
   x += COL_PCT
   const faltanteTotal = datos.totalEstimadas - datos.totalGeneral
   celda(ctx, x, y, COL_FALTANTE, ALTO_FILA, {
-    texto: faltanteTotal > 0 ? `-${faltanteTotal.toLocaleString('es')}` : `+${(-faltanteTotal).toLocaleString('es')}`,
+    texto:
+      faltanteTotal > 0
+        ? `-${faltanteTotal.toLocaleString('es', { maximumFractionDigits: 0 })}`
+        : `+${(-faltanteTotal).toLocaleString('es', { maximumFractionDigits: 0 })}`,
     bg: COLOR_GRUPO_BG,
     negrita: true,
   })
