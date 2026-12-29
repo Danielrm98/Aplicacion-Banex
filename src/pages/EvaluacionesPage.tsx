@@ -52,8 +52,8 @@ export default function EvaluacionesPage() {
     <div>
       <h1 className="mb-1 text-xl font-bold text-banex-900 sm:text-2xl">Evaluación de labores</h1>
       <p className="mb-4 text-sm text-gray-500">
-        Califica cada labor (Bien/Regular/Malo) a medida que recorres los lotes. No es necesario evaluar todas: cada
-        labor que registres queda con su propia hora y ubicación.
+        Califica cada labor (Bien/Regular/Malo) a medida que recorres los lotes. No es necesario evaluar todas:
+        registra solo las que vayas revisando.
       </p>
 
       {escritura && vePanelAdmin && (
