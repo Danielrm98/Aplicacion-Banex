@@ -12,6 +12,7 @@ import {
   type EvaluacionLabor,
 } from '../lib/useEvaluacionesLabor'
 import { fechaLocalHoy } from '../lib/fechaLocal'
+import { MENSAJE_SIN_UBICACION } from '../lib/ubicacionDispositivo'
 import TabButton from '../components/TabButton'
 
 const CALIFICACIONES: { valor: Calificacion; label: string; clase: string }[] = [
@@ -95,12 +96,14 @@ function RegistrarEvaluacionTab({ esOperador, fincasAsignadas }: { esOperador: b
   const [comentario, setComentario] = useState('')
   const [guardando, setGuardando] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [avisoUbicacion, setAvisoUbicacion] = useState<string | null>(null)
 
   function elegirLabor(nombre: string) {
     setLaborSeleccionada(nombre)
     setCalificacion(null)
     setComentario('')
     setErrorMsg(null)
+    setAvisoUbicacion(null)
   }
 
   async function guardar() {
@@ -110,9 +113,10 @@ function RegistrarEvaluacionTab({ esOperador, fincasAsignadas }: { esOperador: b
       return
     }
     setErrorMsg(null)
+    setAvisoUbicacion(null)
     setGuardando(true)
     try {
-      await registrarEvaluacionLabor({
+      const { motivoSinUbicacion } = await registrarEvaluacionLabor({
         finca: fincaActual,
         lote: loteActual,
         labor: laborSeleccionada,
@@ -122,6 +126,7 @@ function RegistrarEvaluacionTab({ esOperador, fincasAsignadas }: { esOperador: b
       setLaborSeleccionada(null)
       setCalificacion(null)
       setComentario('')
+      if (motivoSinUbicacion) setAvisoUbicacion(MENSAJE_SIN_UBICACION[motivoSinUbicacion])
       await refetchHoy()
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'No se pudo guardar la evaluación.')
@@ -193,6 +198,12 @@ function RegistrarEvaluacionTab({ esOperador, fincasAsignadas }: { esOperador: b
                 </button>
               ))}
             </div>
+
+            {avisoUbicacion && (
+              <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                {avisoUbicacion}
+              </p>
+            )}
 
             {laborSeleccionada && (
               <div className="rounded-lg border border-gray-100 bg-gray-50 p-3">
@@ -391,18 +402,25 @@ function FilaSeguimiento({ ev, nombreOperario }: { ev: EvaluacionLabor; nombreOp
       </td>
       <td className="py-1.5 px-2 max-w-[220px]">{ev.comentario ?? '—'}</td>
       <td className="py-1.5 px-2">{nombreOperario}</td>
-      <td className="py-1.5 px-2">
+      <td className="py-1.5 px-2 whitespace-nowrap">
         {ev.latitud !== null && ev.longitud !== null ? (
-          <a
-            href={`https://www.google.com/maps?q=${ev.latitud},${ev.longitud}`}
-            target="_blank"
-            rel="noreferrer"
-            className="text-banex-600 underline hover:text-banex-800"
-          >
-            Ver ubicación
-          </a>
+          <>
+            <a
+              href={`https://www.google.com/maps?q=${ev.latitud},${ev.longitud}`}
+              target="_blank"
+              rel="noreferrer"
+              className="text-banex-600 underline hover:text-banex-800"
+            >
+              Ver ubicación
+            </a>
+            {ev.precision_metros !== null && (
+              <span className="ml-1 text-gray-400">(±{Math.round(ev.precision_metros)} m)</span>
+            )}
+          </>
         ) : (
-          <span className="text-gray-400">—</span>
+          <span className="text-gray-400" title="El celular no pudo obtener la ubicación al registrar esta evaluación.">
+            Sin ubicación
+          </span>
         )}
       </td>
     </tr>

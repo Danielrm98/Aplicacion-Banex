@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { supabase } from './supabaseClient'
 import { useAuth } from './AuthContext'
 import { fechaLocalHoy } from './fechaLocal'
-import { obtenerUbicacionActual } from './ubicacionDispositivo'
+import { obtenerUbicacionActual, type MotivoSinUbicacion } from './ubicacionDispositivo'
 
 export type Calificacion = 'bien' | 'regular' | 'malo'
 
@@ -28,12 +28,14 @@ export interface NuevaEvaluacionLabor {
   comentario: string | null
 }
 
-export async function registrarEvaluacionLabor(input: NuevaEvaluacionLabor): Promise<void> {
+export async function registrarEvaluacionLabor(
+  input: NuevaEvaluacionLabor,
+): Promise<{ motivoSinUbicacion: MotivoSinUbicacion | null }> {
   const { data: userData } = await supabase.auth.getUser()
   const operarioId = userData.user?.id
   if (!operarioId) throw new Error('Sesión no disponible. Vuelve a iniciar sesión.')
 
-  const ubicacion = await obtenerUbicacionActual()
+  const { ubicacion, motivo } = await obtenerUbicacionActual()
 
   const { error } = await supabase.from('evaluaciones_labor').insert({
     ...input,
@@ -43,6 +45,7 @@ export async function registrarEvaluacionLabor(input: NuevaEvaluacionLabor): Pro
     precision_metros: ubicacion?.precision_metros ?? null,
   })
   if (error) throw error
+  return { motivoSinUbicacion: motivo }
 }
 
 // Resumen del propio operario, para que vea de un vistazo lo que lleva
