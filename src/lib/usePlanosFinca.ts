@@ -3,6 +3,23 @@ import { supabase } from './supabaseClient'
 
 const BUCKET = 'planos'
 
+// Sin esto, Supabase sube el archivo como "text/plain" (su valor por
+// defecto) y el celular ya no sabe que es un mapa: solo lo descarga en vez
+// de ofrecer abrirlo en Google Earth/Maps.
+const CONTENT_TYPE_POR_EXTENSION: Record<string, string> = {
+  kmz: 'application/vnd.google-earth.kmz',
+  kml: 'application/vnd.google-earth.kml+xml',
+  pdf: 'application/pdf',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+}
+
+function contentTypeDe(nombreArchivo: string): string {
+  const extension = nombreArchivo.split('.').pop()?.toLowerCase() ?? ''
+  return CONTENT_TYPE_POR_EXTENSION[extension] ?? 'application/octet-stream'
+}
+
 export interface PlanoFinca {
   id: string
   finca: string
@@ -40,7 +57,9 @@ export function usePlanosFinca(finca: string) {
 
 export async function subirPlanoFinca(finca: string, file: File): Promise<void> {
   const ruta = `${finca}/${Date.now()}_${file.name}`
-  const { error: uploadError } = await supabase.storage.from(BUCKET).upload(ruta, file)
+  const { error: uploadError } = await supabase.storage
+    .from(BUCKET)
+    .upload(ruta, file, { contentType: contentTypeDe(file.name) })
   if (uploadError) throw uploadError
 
   const { error: insertError } = await supabase
