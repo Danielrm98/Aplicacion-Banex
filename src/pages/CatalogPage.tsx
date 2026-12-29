@@ -6,6 +6,7 @@ import { useReferencias } from '../lib/useReferencias'
 import { useFincas } from '../lib/useFincas'
 import { posicionFinca } from '../lib/ordenFincas'
 import { useLotes } from '../lib/useLotes'
+import { useLaboresEvaluacion, agregarLabor, cambiarActivoLabor, type LaborEvaluacion } from '../lib/useLaboresEvaluacion'
 import { puedeEscribir, usePerfil } from '../lib/usePerfil'
 import { usePerfiles } from '../lib/usePerfiles'
 import { usePresupuestoSemana } from '../lib/usePresupuestoSemana'
@@ -41,7 +42,9 @@ const emptyForm = {
 }
 
 export default function CatalogPage() {
-  const [vista, setVista] = useState<'referencias' | 'fincas' | 'lotes' | 'usuarios' | 'presupuesto' | 'rechazos'>('referencias')
+  const [vista, setVista] = useState<'referencias' | 'fincas' | 'lotes' | 'labores' | 'usuarios' | 'presupuesto' | 'rechazos'>(
+    'referencias',
+  )
   const { perfil, loading } = usePerfil()
   const esAdmin = perfil?.rol === 'admin'
   // El admin_lectura ve las mismas pestañas que el admin (Lotes y Usuarios
@@ -76,6 +79,11 @@ export default function CatalogPage() {
           </TabButton>
         )}
         {vePanelAdmin && (
+          <TabButton active={vista === 'labores'} onClick={() => setVista('labores')}>
+            Labores
+          </TabButton>
+        )}
+        {vePanelAdmin && (
           <TabButton active={vista === 'usuarios'} onClick={() => setVista('usuarios')}>
             Usuarios
           </TabButton>
@@ -98,6 +106,8 @@ export default function CatalogPage() {
         <FincasTab />
       ) : vista === 'lotes' ? (
         vePanelAdmin ? <LotesTab /> : null
+      ) : vista === 'labores' ? (
+        vePanelAdmin ? <LaboresTab /> : null
       ) : vista === 'usuarios' ? (
         vePanelAdmin ? <UsuariosTab /> : null
       ) : vista === 'presupuesto' ? (
@@ -913,6 +923,146 @@ function LoteRow({ lote, escritura, onChanged }: { lote: Lote; escritura: boolea
               Eliminar
             </button>
           </div>
+        )}
+      </td>
+    </tr>
+  )
+}
+
+function LaboresTab() {
+  const { perfil } = usePerfil()
+  const escritura = puedeEscribir(perfil)
+  const { labores, loading, error, refetch } = useLaboresEvaluacion()
+
+  const [nombreNuevo, setNombreNuevo] = useState('')
+  const [formError, setFormError] = useState<string | null>(null)
+  const [creando, setCreando] = useState(false)
+
+  async function agregar(e: FormEvent) {
+    e.preventDefault()
+    setFormError(null)
+
+    const nombre = nombreNuevo.trim()
+    if (!nombre) {
+      setFormError('Escribe el nombre de la labor.')
+      return
+    }
+    if (labores.some((l) => l.nombre.toLowerCase() === nombre.toLowerCase())) {
+      setFormError(`Ya existe una labor llamada "${nombre}".`)
+      return
+    }
+
+    setCreando(true)
+    try {
+      await agregarLabor(nombre)
+      setNombreNuevo('')
+      refetch()
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'No se pudo guardar la labor.')
+    } finally {
+      setCreando(false)
+    }
+  }
+
+  return (
+    <>
+      {escritura && (
+        <div className="mb-6 rounded-xl border border-gray-100 bg-white shadow-sm p-6">
+          <SectionHeading>Agregar labor</SectionHeading>
+          <form onSubmit={agregar} className="flex flex-wrap items-end gap-3">
+            <Field label="Nombre de la labor">
+              <input
+                type="text"
+                required
+                value={nombreNuevo}
+                onChange={(e) => setNombreNuevo(e.target.value)}
+                className={inputClass}
+                placeholder="Ej. Deschante"
+              />
+            </Field>
+            <button
+              type="submit"
+              disabled={creando}
+              className="rounded-lg bg-banex-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-banex-700 hover:shadow-md disabled:opacity-50"
+            >
+              {creando ? 'Guardando...' : 'Agregar labor'}
+            </button>
+          </form>
+          {formError && <p className="mt-2 text-sm text-red-600">{formError}</p>}
+        </div>
+      )}
+
+      <div className="rounded-xl border border-gray-100 bg-white shadow-sm p-4">
+        <SectionHeading>Labores evaluables ({labores.length})</SectionHeading>
+        <p className="mb-3 text-xs text-gray-500">
+          Son las labores que aparecen para elegir en el menú "Evaluación de labores". Desactivar una no borra las
+          evaluaciones ya hechas con ella, solo deja de ofrecerse para registrar nuevas.
+        </p>
+        {loading ? (
+          <p className="py-8 text-center text-sm text-gray-500">Cargando...</p>
+        ) : error ? (
+          <p className="py-8 text-center text-sm text-red-600">{error}</p>
+        ) : labores.length === 0 ? (
+          <p className="py-6 text-center text-sm text-gray-500">Todavía no hay labores en el catálogo.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[420px] border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-gray-200 text-left text-gray-500">
+                  <th className="py-2 pr-3 font-medium">Labor</th>
+                  <th className="py-2 pr-3 font-medium">Estado</th>
+                  <th className="py-2 pr-3 font-medium"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {labores.map((l) => (
+                  <LaborRow key={l.id} labor={l} escritura={escritura} onChanged={refetch} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </>
+  )
+}
+
+function LaborRow({ labor, escritura, onChanged }: { labor: LaborEvaluacion; escritura: boolean; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false)
+
+  async function cambiar() {
+    setBusy(true)
+    try {
+      await cambiarActivoLabor(labor.id, !labor.activo)
+      onChanged()
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'No se pudo actualizar la labor.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <tr className="border-b border-gray-100">
+      <td className="py-1.5 pr-3 font-medium text-gray-900">{labor.nombre}</td>
+      <td className="py-1.5 pr-3">
+        <span
+          className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+            labor.activo ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-500'
+          }`}
+        >
+          {labor.activo ? 'Activa' : 'Inactiva'}
+        </span>
+      </td>
+      <td className="py-1.5 pr-3 whitespace-nowrap">
+        {escritura && (
+          <button
+            onClick={cambiar}
+            disabled={busy}
+            className="rounded-md border border-gray-200 bg-white px-3 py-1 text-xs font-medium text-gray-700 transition-colors hover:border-banex-300 hover:bg-banex-50 hover:text-banex-700 disabled:opacity-50"
+          >
+            {labor.activo ? 'Desactivar' : 'Reactivar'}
+          </button>
         )}
       </td>
     </tr>

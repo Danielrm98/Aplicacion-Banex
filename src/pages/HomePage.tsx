@@ -121,13 +121,19 @@ const DESCRIPCIONES: Record<string, string> = {
   '/novedades': 'Alertas de datos fuera de lo normal por finca, semana a semana.',
   '/flete-falso': 'Pallets producidos vs. cupos de transporte, por finca y día.',
   '/planos': 'Mapas y KMZ de cada finca, para descargar y abrir en Google Earth.',
+  '/evaluaciones': 'Calificación de labores por lote, con ubicación y seguimiento de pendientes.',
 }
 
 // Agrupa los accesos rápidos en carpetas temáticas, para que la landing no
 // sea una sola lista larga de 20 menús. El orden de `rutas` dentro de cada
 // grupo es el orden en que se muestran las tarjetas al abrir la carpeta.
 const GRUPOS: { id: string; titulo: string; icono: string; rutas: string[] }[] = [
-  { id: 'produccion', titulo: 'Producción', icono: '🌾', rutas: ['/registrar', '/plan', '/plan-general', '/venta-canastillas'] },
+  {
+    id: 'produccion',
+    titulo: 'Producción',
+    icono: '🌾',
+    rutas: ['/registrar', '/evaluaciones', '/plan', '/plan-general', '/venta-canastillas'],
+  },
   { id: 'inventario', titulo: 'Inventario de fruta', icono: '📦', rutas: ['/registro-embolse', '/control-barcadilla', '/registro-repique'] },
   { id: 'logistica', titulo: 'Logística y Transporte', icono: '🚚', rutas: ['/transporte', '/flete-falso'] },
   {

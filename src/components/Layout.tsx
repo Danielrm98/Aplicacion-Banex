@@ -10,6 +10,7 @@ import DetallePendientes from './DetallePendientes'
 export const navItems = [
   { to: '/', label: 'Inicio', icon: '🏠', end: true },
   { to: '/registrar', label: 'Registrar', icon: '📝' },
+  { to: '/evaluaciones', label: 'Evaluación de labores', icon: '✅' },
   { to: '/registro-lluvia', label: 'Registro de lluvia', icon: '🌧️' },
   { to: '/plan', label: 'Plan', icon: '🎯' },
   { to: '/plan-general', label: 'Plan general', icon: '📊' },
