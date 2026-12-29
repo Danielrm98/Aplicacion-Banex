@@ -120,6 +120,7 @@ const DESCRIPCIONES: Record<string, string> = {
   '/catalogo': 'Fincas, marcas, usuarios y demás datos maestros.',
   '/novedades': 'Alertas de datos fuera de lo normal por finca, semana a semana.',
   '/flete-falso': 'Pallets producidos vs. cupos de transporte, por finca y día.',
+  '/planos': 'Mapas y KMZ de cada finca, para descargar y abrir en Google Earth.',
 }
 
 // Agrupa los accesos rápidos en carpetas temáticas, para que la landing no
@@ -133,7 +134,7 @@ const GRUPOS: { id: string; titulo: string; icono: string; rutas: string[] }[] =
     id: 'generales',
     titulo: 'Generales',
     icono: '🗒️',
-    rutas: ['/embolses', '/repiques', '/recobro', '/reportes', '/ranking-marcas', '/registro-lluvia', '/novedades'],
+    rutas: ['/embolses', '/repiques', '/recobro', '/reportes', '/ranking-marcas', '/registro-lluvia', '/novedades', '/planos'],
   },
   { id: 'modificaciones', titulo: 'Modificaciones', icono: '🛠️', rutas: ['/escalera-produccion', '/registros', '/especificaciones', '/catalogo'] },
   { id: 'empacadora', titulo: 'Empacadora', icono: '🏭', rutas: ['/perfil-racimo', '/evaluacion-banda'] },

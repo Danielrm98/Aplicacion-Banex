@@ -1872,3 +1872,49 @@ create policy "Solo el admin ve y edita los cierres de semana"
   on public.cierres_semana_finca for all
   using (public.es_admin(auth.uid()))
   with check (public.es_admin(auth.uid()));
+
+-- ============================================================
+-- Planos/mapas (KMZ, KML o PDF/imagen escaneada) por finca — bucket
+-- privado de Storage; solo admin sube/reemplaza/elimina, admin y
+-- admin_lectura ven y descargan.
+-- ============================================================
+create table public.planos_finca (
+  id uuid primary key default gen_random_uuid(),
+  finca text not null,
+  nombre text not null,
+  storage_path text not null,
+  creado_por uuid references auth.users (id),
+  created_at timestamptz not null default now()
+);
+
+alter table public.planos_finca enable row level security;
+
+create policy "Admin y admin_lectura ven planos"
+  on public.planos_finca for select
+  using (public.es_admin(auth.uid()) or public.es_admin_lectura(auth.uid()));
+
+create policy "Solo admin administra planos"
+  on public.planos_finca for all
+  using (public.es_admin(auth.uid()))
+  with check (public.es_admin(auth.uid()));
+
+insert into storage.buckets (id, name, public)
+values ('planos', 'planos', false)
+on conflict (id) do nothing;
+
+create policy "Admin y admin_lectura ven archivos de planos"
+  on storage.objects for select
+  using (bucket_id = 'planos' and (public.es_admin(auth.uid()) or public.es_admin_lectura(auth.uid())));
+
+create policy "Solo admin sube archivos de planos"
+  on storage.objects for insert
+  with check (bucket_id = 'planos' and public.es_admin(auth.uid()));
+
+create policy "Solo admin reemplaza archivos de planos"
+  on storage.objects for update
+  using (bucket_id = 'planos' and public.es_admin(auth.uid()))
+  with check (bucket_id = 'planos' and public.es_admin(auth.uid()));
+
+create policy "Solo admin elimina archivos de planos"
+  on storage.objects for delete
+  using (bucket_id = 'planos' and public.es_admin(auth.uid()));

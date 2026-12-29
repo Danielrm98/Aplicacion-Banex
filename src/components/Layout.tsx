@@ -30,13 +30,14 @@ export const navItems = [
   { to: '/ranking-marcas', label: 'Ranking de marcas', icon: '🏆' },
   { to: '/especificaciones', label: 'Especificaciones', icon: '📄' },
   { to: '/novedades', label: 'Reporte de novedades', icon: '🚩' },
+  { to: '/planos', label: 'Planos', icon: '🗺️' },
   { to: '/catalogo', label: 'Catálogo', icon: '⚙️' },
 ]
 
 // "Inicio" (la landing gerencial) es exclusiva de admin/admin_lectura: el
 // operador sigue entrando directo a Registrar, como siempre, y no necesita
 // esta pantalla.
-export const SOLO_ADMIN = ['/', '/catalogo', '/plan-general', '/recobro', '/escalera-produccion', '/novedades', '/flete-falso']
+export const SOLO_ADMIN = ['/', '/catalogo', '/plan-general', '/recobro', '/escalera-produccion', '/novedades', '/flete-falso', '/planos']
 // El admin_lectura ve todo lo que ve un admin, salvo los menús que solo
 // sirven para capturar datos (no muestran información si no se puede
 // guardar nada).

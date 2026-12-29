@@ -29,6 +29,7 @@ import EscaleraProduccionPage from './pages/EscaleraProduccionPage'
 import RankingMarcasPage from './pages/RankingMarcasPage'
 import NovedadesPage from './pages/NovedadesPage'
 import FleteFalsoPage from './pages/FleteFalsoPage'
+import PlanosPage from './pages/PlanosPage'
 
 function RequireAuth({ children }: { children: ReactElement }) {
   const { session, loading } = useAuth()
@@ -110,6 +111,7 @@ function AppRoutes() {
         <Route path="/catalogo" element={<CatalogPage />} />
         <Route path="/especificaciones" element={<EspecificacionesPage />} />
         <Route path="/novedades" element={<NovedadesPage />} />
+        <Route path="/planos" element={<PlanosPage />} />
         <Route path="/plan" element={<PlanPage />} />
         <Route path="/plan-general" element={<PlanGeneralPage />} />
         <Route path="/transporte" element={<TransportePage />} />
