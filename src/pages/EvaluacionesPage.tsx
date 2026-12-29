@@ -85,6 +85,11 @@ function RegistrarEvaluacionTab({ esOperador, fincasAsignadas }: { esOperador: b
   const fincas = esOperador ? todasLasFincas.filter((f) => fincasAsignadas.includes(f.nombre)) : todasLasFincas
   const laboresActivas = labores.filter((l) => l.activo)
 
+  const [busquedaLabor, setBusquedaLabor] = useState('')
+  const laboresSugeridas = laboresActivas
+    .filter((l) => l.nombre.toLowerCase().includes(busquedaLabor.trim().toLowerCase()))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre))
+
   const [finca, setFinca] = useState('')
   const fincaActual = finca || fincas[0]?.nombre || ''
   const lotesFinca = lotes.filter((l) => l.finca === fincaActual)
@@ -101,6 +106,7 @@ function RegistrarEvaluacionTab({ esOperador, fincasAsignadas }: { esOperador: b
 
   function elegirLabor(nombre: string) {
     setLaborSeleccionada(nombre)
+    setBusquedaLabor('')
     setCalificacion(null)
     setComentario('')
     setErrorMsg(null)
@@ -184,21 +190,34 @@ function RegistrarEvaluacionTab({ esOperador, fincasAsignadas }: { esOperador: b
         ) : (
           <>
             <p className="mb-2 text-sm font-medium text-gray-700">Elige la labor a evaluar</p>
-            <div className="mb-4 flex flex-wrap gap-2">
-              {laboresActivas.map((l) => (
-                <button
-                  key={l.id}
-                  onClick={() => elegirLabor(l.nombre)}
-                  className={`rounded-full border px-3 py-1.5 text-sm font-medium transition-colors ${
-                    laborSeleccionada === l.nombre
-                      ? 'border-banex-500 bg-banex-50 text-banex-700'
-                      : 'border-gray-200 bg-white text-gray-700 hover:border-banex-300 hover:bg-banex-50'
-                  }`}
-                >
-                  {l.nombre}
-                </button>
-              ))}
-            </div>
+            <input
+              type="text"
+              value={busquedaLabor}
+              onChange={(e) => setBusquedaLabor(e.target.value)}
+              placeholder="Buscar labor..."
+              className="mb-3 w-full max-w-xs rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-900 shadow-sm transition-colors placeholder:text-gray-400 focus:border-banex-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-banex-500/20"
+            />
+            {busquedaLabor.trim() === '' ? (
+              <p className="mb-4 text-sm text-gray-400">Escribe para buscar la labor.</p>
+            ) : laboresSugeridas.length === 0 ? (
+              <p className="mb-4 text-sm text-gray-400">Ninguna labor coincide con "{busquedaLabor}".</p>
+            ) : (
+              <div className="mb-4 flex flex-wrap gap-2">
+                {laboresSugeridas.map((l) => (
+                  <button
+                    key={l.id}
+                    onClick={() => elegirLabor(l.nombre)}
+                    className={`rounded-full border px-3 py-1.5 text-sm font-medium transition-colors ${
+                      laborSeleccionada === l.nombre
+                        ? 'border-banex-500 bg-banex-50 text-banex-700'
+                        : 'border-gray-200 bg-white text-gray-700 hover:border-banex-300 hover:bg-banex-50'
+                    }`}
+                  >
+                    {l.nombre}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {avisoUbicacion && (
               <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
