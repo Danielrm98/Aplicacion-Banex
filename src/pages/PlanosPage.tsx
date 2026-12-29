@@ -116,10 +116,18 @@ function FilaPlano({ plano, esAdmin, onChanged }: { plano: PlanoFinca; esAdmin: 
   async function abrir() {
     setErrorMsg(null)
     setBusy(true)
+    // Se abre la pestaña vacía ya, en el mismo instante del toque, y recién
+    // ahí se le asigna la URL firmada: si se espera a tener la URL antes de
+    // abrir, el celular deja de reconocer esto como una acción directa del
+    // usuario y silenciosamente la baja a una simple descarga en vez de
+    // ofrecer abrirla con Google Earth/Maps.
+    const ventana = window.open('', '_blank')
     try {
       const url = await urlPlanoFinca(plano.storage_path)
-      window.open(url, '_blank')
+      if (ventana) ventana.location.href = url
+      else window.location.href = url
     } catch (err) {
+      ventana?.close()
       setErrorMsg(err instanceof Error ? err.message : 'No se pudo abrir el archivo.')
     } finally {
       setBusy(false)
