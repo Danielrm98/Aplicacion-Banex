@@ -6,6 +6,7 @@ import { useLotes } from '../lib/useLotes'
 import { useLaboresEvaluacion } from '../lib/useLaboresEvaluacion'
 import {
   registrarEvaluacionLabor,
+  eliminarEvaluacionLabor,
   useEvaluacionesDeHoy,
   useEvaluacionesLabor,
   type Calificacion,
@@ -276,6 +277,8 @@ function RegistrarEvaluacionTab({ esOperador, fincasAsignadas }: { esOperador: b
 }
 
 function SeguimientoTab() {
+  const { perfil } = usePerfil()
+  const esAdmin = perfil?.rol === 'admin'
   const { fincas } = useFincas()
   const { perfiles } = usePerfiles()
   const nombrePorOperario = useMemo(() => {
@@ -290,17 +293,71 @@ function SeguimientoTab() {
   const [hasta, setHasta] = useState(() => fechaLocalHoy())
   const [soloPendientes, setSoloPendientes] = useState(false)
 
-  const { evaluaciones, loading, error } = useEvaluacionesLabor({
+  const { evaluaciones, loading, error, refetch } = useEvaluacionesLabor({
     finca: finca || undefined,
     calificacion: calificacion || undefined,
     desde,
     hasta,
   })
 
+  // Conteo por operario (bien/regular/malo), sin importar el toggle "solo
+  // pendientes" de abajo: sirve para ver de un vistazo si cada operario
+  // está haciendo el seguimiento en campo, no solo lo que falta corregir.
+  const resumenPorOperario = useMemo(() => {
+    const mapa = new Map<string, { bien: number; regular: number; malo: number }>()
+    for (const ev of evaluaciones) {
+      const stats = mapa.get(ev.operario_id) ?? { bien: 0, regular: 0, malo: 0 }
+      stats[ev.calificacion] += 1
+      mapa.set(ev.operario_id, stats)
+    }
+    return Array.from(mapa.entries())
+      .map(([operarioId, stats]) => ({
+        operarioId,
+        nombre: nombrePorOperario.get(operarioId) ?? '—',
+        ...stats,
+        total: stats.bien + stats.regular + stats.malo,
+      }))
+      .sort((a, b) => b.total - a.total)
+  }, [evaluaciones, nombrePorOperario])
+
   const filas = soloPendientes ? evaluaciones.filter((e) => e.calificacion !== 'bien') : evaluaciones
 
   return (
     <div>
+      <div className="mb-4 rounded-xl border border-gray-100 bg-white shadow-sm p-4">
+        <p className="mb-3 text-sm font-semibold text-gray-700">
+          Resumen por operario ({evaluaciones.length} evaluaciones en el rango elegido)
+        </p>
+        {resumenPorOperario.length === 0 ? (
+          <p className="text-sm text-gray-500">Sin evaluaciones en este rango.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[480px] border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-gray-200 text-left text-gray-500">
+                  <th className="py-1.5 pr-3 font-medium">Operario</th>
+                  <th className="py-1.5 pr-3 font-medium">Total</th>
+                  <th className="py-1.5 pr-3 font-medium">Bien</th>
+                  <th className="py-1.5 pr-3 font-medium">Regular</th>
+                  <th className="py-1.5 pr-3 font-medium">Malo</th>
+                </tr>
+              </thead>
+              <tbody>
+                {resumenPorOperario.map((r) => (
+                  <tr key={r.operarioId} className="border-b border-gray-100">
+                    <td className="py-1.5 pr-3 font-medium text-gray-900">{r.nombre}</td>
+                    <td className="py-1.5 pr-3">{r.total}</td>
+                    <td className="py-1.5 pr-3 text-green-700">{r.bien}</td>
+                    <td className="py-1.5 pr-3 text-amber-700">{r.regular}</td>
+                    <td className="py-1.5 pr-3 text-red-700">{r.malo}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
       <div className="mb-4 flex flex-wrap items-end gap-3 rounded-xl border border-gray-100 bg-white shadow-sm p-4">
         <label className="text-sm">
           <span className="mb-1 block text-gray-600">Finca</span>
@@ -374,11 +431,18 @@ function SeguimientoTab() {
                 <th className="py-1.5 px-2 font-medium">Comentario</th>
                 <th className="py-1.5 px-2 font-medium">Operario</th>
                 <th className="py-1.5 px-2 font-medium">Ubicación</th>
+                {esAdmin && <th className="py-1.5 px-2 font-medium"></th>}
               </tr>
             </thead>
             <tbody>
               {filas.map((ev) => (
-                <FilaSeguimiento key={ev.id} ev={ev} nombreOperario={nombrePorOperario.get(ev.operario_id) ?? '—'} />
+                <FilaSeguimiento
+                  key={ev.id}
+                  ev={ev}
+                  nombreOperario={nombrePorOperario.get(ev.operario_id) ?? '—'}
+                  esAdmin={esAdmin}
+                  onEliminado={refetch}
+                />
               ))}
             </tbody>
           </table>
@@ -388,7 +452,31 @@ function SeguimientoTab() {
   )
 }
 
-function FilaSeguimiento({ ev, nombreOperario }: { ev: EvaluacionLabor; nombreOperario: string }) {
+function FilaSeguimiento({
+  ev,
+  nombreOperario,
+  esAdmin,
+  onEliminado,
+}: {
+  ev: EvaluacionLabor
+  nombreOperario: string
+  esAdmin: boolean
+  onEliminado: () => void
+}) {
+  const [eliminando, setEliminando] = useState(false)
+
+  async function eliminar() {
+    if (!confirm(`¿Eliminar esta evaluación de "${ev.labor}" en ${ev.finca} / Lote ${ev.lote}?`)) return
+    setEliminando(true)
+    try {
+      await eliminarEvaluacionLabor(ev.id)
+      onEliminado()
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'No se pudo eliminar la evaluación.')
+      setEliminando(false)
+    }
+  }
+
   return (
     <tr className="border-b border-gray-100">
       <td className="py-1.5 px-2 whitespace-nowrap">{new Date(ev.created_at).toLocaleString('es', { dateStyle: 'short', timeStyle: 'short' })}</td>
@@ -423,6 +511,17 @@ function FilaSeguimiento({ ev, nombreOperario }: { ev: EvaluacionLabor; nombreOp
           </span>
         )}
       </td>
+      {esAdmin && (
+        <td className="py-1.5 px-2 whitespace-nowrap">
+          <button
+            onClick={eliminar}
+            disabled={eliminando}
+            className="rounded-md border border-red-200 bg-white px-2 py-1 text-xs font-medium text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50"
+          >
+            Eliminar
+          </button>
+        </td>
+      )}
     </tr>
   )
 }

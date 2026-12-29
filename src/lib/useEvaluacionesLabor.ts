@@ -48,6 +48,12 @@ export async function registrarEvaluacionLabor(
   return { motivoSinUbicacion: motivo }
 }
 
+// Solo admin (ver RLS): para borrar registros de prueba o errores de captura.
+export async function eliminarEvaluacionLabor(id: string): Promise<void> {
+  const { error } = await supabase.from('evaluaciones_labor').delete().eq('id', id)
+  if (error) throw error
+}
+
 // Resumen del propio operario, para que vea de un vistazo lo que lleva
 // evaluado en su recorrido de hoy.
 export function useEvaluacionesDeHoy() {
