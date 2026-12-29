@@ -8,12 +8,15 @@ const TAMANO_PAGINA = 1000
 // necesitar varias idas y vueltas si hay mucho histórico acumulado.
 const LIMITE_MS = 20000
 
+// _v2 porque `producciones` ahora también trae `semana` (antes solo fecha y
+// canastillas) — una copia vieja en caché no tendría ese campo.
 function claveCache(desdeFecha: string): string {
-  return `approban_cache_consolidado_${desdeFecha}`
+  return `approban_cache_consolidado_v2_${desdeFecha}`
 }
 
 export interface ProduccionConsolidable {
   fecha: string
+  semana: number
   canastillas: number
 }
 
@@ -77,7 +80,13 @@ export function consolidadoSemanal(
     if (!porClave.has(clave)) porClave.set(clave, { generadas: 0, vendidas: 0, obsequio: 0, repique: 0 })
     return porClave.get(clave)!
   }
-  for (const p of producciones) sumar(claveSemanaIso(p.fecha)).generadas += p.canastillas
+  // Igual que con las ventas: lo producido cuenta en la semana que le
+  // corresponde (la guardada en el registro, editable en Historial), no en
+  // la que da la fecha cruda — así una salida de domingo que el operario ya
+  // corrigió a la semana siguiente en Historial también mueve ahí la
+  // existencia, en vez de quedar "generada" en la semana vieja para
+  // siempre.
+  for (const p of producciones) sumar(`${anioDeSemana(p.fecha, p.semana)}-${p.semana}`).generadas += p.canastillas
   for (const v of ventas) {
     // La venta se cuenta en la semana que le corresponde (la guardada), no en la de su fecha.
     const acc = sumar(`${anioDeSemana(v.fecha, v.semana)}-${v.semana}`)
@@ -131,7 +140,7 @@ export function useConsolidadoCanastillas(desdeFecha: string) {
       async () => {
         try {
           const [p, v] = await Promise.all([
-            traerTodos<ProduccionConsolidable>('producciones', 'id, fecha, canastillas', desdeFecha),
+            traerTodos<ProduccionConsolidable>('producciones', 'id, fecha, semana, canastillas', desdeFecha),
             traerTodos<VentaConsolidable>(
               'ventas_canastillas',
               'id, fecha, semana, cantidad, cantidad_obsequio, cantidad_repique',
