@@ -1,0 +1,96 @@
+import { useEffect, useRef } from 'react'
+import L from 'leaflet'
+import 'leaflet/dist/leaflet.css'
+
+export interface PuntoMapaFinca {
+  lat: number
+  lng: number
+  color: string
+  detalle: Record<string, string>
+}
+
+function popupDesdeDetalle(detalle: Record<string, string>): HTMLElement {
+  const contenedor = document.createElement('div')
+  contenedor.className = 'text-xs leading-relaxed'
+  for (const [etiqueta, valor] of Object.entries(detalle)) {
+    const fila = document.createElement('p')
+    const fuerte = document.createElement('strong')
+    fuerte.textContent = `${etiqueta}: `
+    fila.appendChild(fuerte)
+    fila.appendChild(document.createTextNode(valor))
+    contenedor.appendChild(fila)
+  }
+  return contenedor
+}
+
+export default function MapaFinca({
+  geojson,
+  puntos,
+}: {
+  geojson: GeoJSON.FeatureCollection | null
+  puntos: PuntoMapaFinca[]
+}) {
+  const contenedorRef = useRef<HTMLDivElement>(null)
+  const mapaRef = useRef<L.Map | null>(null)
+
+  useEffect(() => {
+    if (!contenedorRef.current) return
+    const mapa = L.map(contenedorRef.current)
+    mapaRef.current = mapa
+
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      attribution: 'Esri, Maxar, Earthstar Geographics',
+      maxZoom: 20,
+    }).addTo(mapa)
+
+    mapa.setView([4.6, -74], 6)
+
+    return () => {
+      mapa.remove()
+      mapaRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    const mapa = mapaRef.current
+    if (!mapa) return
+
+    const capas: L.Layer[] = []
+    const bounds = L.latLngBounds([])
+
+    if (geojson) {
+      const capa = L.geoJSON(geojson, {
+        style: { color: '#f59e0b', weight: 2, fillColor: '#f59e0b', fillOpacity: 0.08 },
+        pointToLayer: (_feature, latlng) => L.circleMarker(latlng, { radius: 6, color: '#f59e0b', weight: 2, fillOpacity: 0.6 }),
+      })
+      capa.addTo(mapa)
+      capas.push(capa)
+      const limites = capa.getBounds()
+      if (limites.isValid()) bounds.extend(limites)
+    }
+
+    for (const p of puntos) {
+      const marcador = L.circleMarker([p.lat, p.lng], {
+        radius: 7,
+        color: '#ffffff',
+        weight: 2,
+        fillColor: p.color,
+        fillOpacity: 1,
+      })
+      marcador.bindPopup(popupDesdeDetalle(p.detalle))
+      marcador.addTo(mapa)
+      capas.push(marcador)
+      bounds.extend([p.lat, p.lng])
+    }
+
+    if (bounds.isValid()) {
+      mapa.fitBounds(bounds, { padding: [30, 30] })
+    }
+
+    return () => {
+      for (const capa of capas) mapa.removeLayer(capa)
+    }
+  }, [geojson, puntos])
+
+  return <div ref={contenedorRef} className="h-[480px] w-full rounded-xl" />
+}

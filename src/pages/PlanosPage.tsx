@@ -1,14 +1,31 @@
 import { useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { useFincas } from '../lib/useFincas'
 import { usePerfil } from '../lib/usePerfil'
+import { usePerfiles } from '../lib/usePerfiles'
 import { esFincaUnificadaVieja } from '../lib/fincasUnificadas'
 import { posicionFinca } from '../lib/ordenFincas'
 import { usePlanosFinca, subirPlanoFinca, eliminarPlanoFinca, urlPlanoFinca, type PlanoFinca } from '../lib/usePlanosFinca'
+import { useEvaluacionesLabor, type Calificacion } from '../lib/useEvaluacionesLabor'
+import { kmzOKmlAGeoJson } from '../lib/kmzParser'
+import MapaFinca, { type PuntoMapaFinca } from '../components/MapaFinca'
 
 const EXTENSIONES_ACEPTADAS = '.kmz,.kml,.pdf,.jpg,.jpeg,.png'
 
+const COLOR_CALIFICACION: Record<Calificacion, string> = {
+  bien: '#16a34a',
+  regular: '#d97706',
+  malo: '#dc2626',
+}
+
+const LABEL_CALIFICACION: Record<Calificacion, string> = { bien: 'Bien', regular: 'Regular', malo: 'Malo' }
+
 function formatoFecha(fechaIso: string): string {
   return new Date(fechaIso).toLocaleString('es', { dateStyle: 'medium', timeStyle: 'short' })
+}
+
+function esArchivoMapa(nombre: string): boolean {
+  const extension = nombre.split('.').pop()?.toLowerCase() ?? ''
+  return extension === 'kmz' || extension === 'kml'
 }
 
 export default function PlanosPage() {
@@ -47,6 +64,64 @@ export default function PlanosPage() {
     } finally {
       setSubiendo(false)
     }
+  }
+
+  const [planoEnMapa, setPlanoEnMapa] = useState<PlanoFinca | null>(null)
+  const [geojsonMapa, setGeojsonMapa] = useState<GeoJSON.FeatureCollection | null>(null)
+  const [cargandoMapa, setCargandoMapa] = useState(false)
+  const [errorMapa, setErrorMapa] = useState<string | null>(null)
+
+  const { evaluaciones } = useEvaluacionesLabor({ finca: planoEnMapa ? fincaActual : undefined })
+  const { perfiles } = usePerfiles()
+  const nombrePorOperario = useMemo(() => {
+    const mapa = new Map<string, string>()
+    for (const p of perfiles) mapa.set(p.user_id, p.nombre || p.usuario)
+    return mapa
+  }, [perfiles])
+
+  const puntosEvaluaciones: PuntoMapaFinca[] = useMemo(
+    () =>
+      evaluaciones
+        .filter((ev) => ev.latitud !== null && ev.longitud !== null)
+        .map((ev) => ({
+          lat: ev.latitud as number,
+          lng: ev.longitud as number,
+          color: COLOR_CALIFICACION[ev.calificacion],
+          detalle: {
+            Lote: ev.lote,
+            Labor: ev.labor,
+            Calificación: LABEL_CALIFICACION[ev.calificacion],
+            ...(ev.comentario ? { Comentario: ev.comentario } : {}),
+            Operario: nombrePorOperario.get(ev.operario_id) ?? '—',
+            Hora: new Date(ev.created_at).toLocaleString('es', { dateStyle: 'short', timeStyle: 'short' }),
+          },
+        })),
+    [evaluaciones, nombrePorOperario],
+  )
+
+  async function abrirMapa(plano: PlanoFinca) {
+    setPlanoEnMapa(plano)
+    setGeojsonMapa(null)
+    setErrorMapa(null)
+    setCargandoMapa(true)
+    try {
+      const url = await urlPlanoFinca(plano.storage_path)
+      const respuesta = await fetch(url)
+      if (!respuesta.ok) throw new Error('No se pudo descargar el archivo.')
+      const blob = await respuesta.blob()
+      const geojson = await kmzOKmlAGeoJson(blob)
+      setGeojsonMapa(geojson)
+    } catch (err) {
+      setErrorMapa(err instanceof Error ? err.message : 'No se pudo abrir el mapa de este archivo.')
+    } finally {
+      setCargandoMapa(false)
+    }
+  }
+
+  function cerrarMapa() {
+    setPlanoEnMapa(null)
+    setGeojsonMapa(null)
+    setErrorMapa(null)
   }
 
   return (
@@ -88,28 +163,65 @@ export default function PlanosPage() {
 
       {errorMsg && <p className="mb-4 text-sm text-red-600">{errorMsg}</p>}
 
-      <div className="rounded-xl border border-gray-100 bg-white shadow-sm p-4">
-        {loading ? (
-          <p className="py-8 text-center text-sm text-gray-500">Cargando...</p>
-        ) : error ? (
-          <p className="py-8 text-center text-sm text-red-600">{error}</p>
-        ) : planos.length === 0 ? (
-          <p className="py-8 text-center text-sm text-gray-500">
-            Todavía no hay planos subidos para {fincaActual || 'esta finca'}.
-          </p>
-        ) : (
-          <ul className="divide-y divide-gray-100">
-            {planos.map((plano) => (
-              <FilaPlano key={plano.id} plano={plano} esAdmin={esAdmin} onChanged={refetch} />
-            ))}
-          </ul>
-        )}
-      </div>
+      {planoEnMapa ? (
+        <div className="rounded-xl border border-gray-100 bg-white shadow-sm p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-medium text-gray-900">{planoEnMapa.nombre}</p>
+            <button
+              onClick={cerrarMapa}
+              className="rounded-md border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:border-banex-300 hover:bg-banex-50 hover:text-banex-700"
+            >
+              Cerrar mapa
+            </button>
+          </div>
+          {cargandoMapa ? (
+            <p className="py-8 text-center text-sm text-gray-500">Cargando mapa...</p>
+          ) : errorMapa ? (
+            <p className="py-8 text-center text-sm text-red-600">{errorMapa}</p>
+          ) : (
+            <MapaFinca geojson={geojsonMapa} puntos={puntosEvaluaciones} />
+          )}
+        </div>
+      ) : (
+        <div className="rounded-xl border border-gray-100 bg-white shadow-sm p-4">
+          {loading ? (
+            <p className="py-8 text-center text-sm text-gray-500">Cargando...</p>
+          ) : error ? (
+            <p className="py-8 text-center text-sm text-red-600">{error}</p>
+          ) : planos.length === 0 ? (
+            <p className="py-8 text-center text-sm text-gray-500">
+              Todavía no hay planos subidos para {fincaActual || 'esta finca'}.
+            </p>
+          ) : (
+            <ul className="divide-y divide-gray-100">
+              {planos.map((plano) => (
+                <FilaPlano
+                  key={plano.id}
+                  plano={plano}
+                  esAdmin={esAdmin}
+                  onChanged={refetch}
+                  onVerMapa={esArchivoMapa(plano.nombre) ? () => abrirMapa(plano) : undefined}
+                />
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </div>
   )
 }
 
-function FilaPlano({ plano, esAdmin, onChanged }: { plano: PlanoFinca; esAdmin: boolean; onChanged: () => void }) {
+function FilaPlano({
+  plano,
+  esAdmin,
+  onChanged,
+  onVerMapa,
+}: {
+  plano: PlanoFinca
+  esAdmin: boolean
+  onChanged: () => void
+  onVerMapa?: () => void
+}) {
   const [busy, setBusy] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
@@ -162,6 +274,14 @@ function FilaPlano({ plano, esAdmin, onChanged }: { plano: PlanoFinca; esAdmin: 
         >
           Descargar/Abrir
         </button>
+        {onVerMapa && (
+          <button
+            onClick={onVerMapa}
+            className="rounded-md border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:border-banex-300 hover:bg-banex-50 hover:text-banex-700"
+          >
+            Ver mapa
+          </button>
+        )}
         {esAdmin && (
           <button
             onClick={eliminar}
