@@ -1247,12 +1247,13 @@ function PerfilRow({
 }) {
   const [draftRol, setDraftRol] = useState<Perfil['rol']>(perfil.rol)
   const [draftFincas, setDraftFincas] = useState<string[]>(perfil.fincas)
+  const [draftNombre, setDraftNombre] = useState(perfil.nombre ?? '')
   const [editandoFincas, setEditandoFincas] = useState(false)
   const [busy, setBusy] = useState(false)
 
   const mismasFincas =
     draftFincas.length === perfil.fincas.length && draftFincas.every((f) => perfil.fincas.includes(f))
-  const dirty = draftRol !== perfil.rol || !mismasFincas
+  const dirty = draftRol !== perfil.rol || !mismasFincas || draftNombre.trim() !== (perfil.nombre ?? '')
 
   async function guardar() {
     if (draftRol !== 'admin' && draftFincas.length === 0) {
@@ -1264,7 +1265,7 @@ function PerfilRow({
 
     const { error: rolError } = await supabase
       .from('perfiles')
-      .update({ rol: draftRol, finca: fincasFinales[0] ?? null })
+      .update({ rol: draftRol, finca: fincasFinales[0] ?? null, nombre: draftNombre.trim() || null })
       .eq('user_id', perfil.user_id)
     if (rolError) {
       setBusy(false)
@@ -1338,7 +1339,16 @@ function PerfilRow({
     <>
       <tr className="border-b border-gray-100">
         <td className="py-1.5 pr-3 font-medium text-gray-900">{perfil.usuario}</td>
-        <td className="py-1.5 pr-3 text-gray-500">{perfil.nombre ?? '—'}</td>
+        <td className="py-1.5 pr-3">
+          <input
+            type="text"
+            value={draftNombre}
+            disabled={!escritura}
+            onChange={(e) => setDraftNombre(e.target.value)}
+            placeholder="Sin nombre"
+            className={`${inputClass} w-36 disabled:bg-gray-100`}
+          />
+        </td>
         <td className="py-1.5 pr-3">
           <select
             value={draftRol}
