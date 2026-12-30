@@ -69,6 +69,17 @@ export default function MapaFinca({
       if (limites.isValid()) bounds.extend(limites)
     }
 
+    // Traza el recorrido uniendo los puntos en el orden en que vienen (se
+    // espera que quien llama ya los haya ordenado cronológicamente).
+    if (puntos.length > 1) {
+      const recorrido = L.polyline(
+        puntos.map((p) => [p.lat, p.lng]),
+        { color: '#2563eb', weight: 2, opacity: 0.7, dashArray: '6 6' },
+      )
+      recorrido.addTo(mapa)
+      capas.push(recorrido)
+    }
+
     for (const p of puntos) {
       const marcador = L.circleMarker([p.lat, p.lng], {
         radius: 7,

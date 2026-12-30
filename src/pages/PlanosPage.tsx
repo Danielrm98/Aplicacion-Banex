@@ -7,6 +7,7 @@ import { posicionFinca } from '../lib/ordenFincas'
 import { usePlanosFinca, subirPlanoFinca, eliminarPlanoFinca, urlPlanoFinca, type PlanoFinca } from '../lib/usePlanosFinca'
 import { useEvaluacionesLabor, type Calificacion } from '../lib/useEvaluacionesLabor'
 import { kmzOKmlAGeoJson } from '../lib/kmzParser'
+import { fechaLocalHoy } from '../lib/fechaLocal'
 import MapaFinca, { type PuntoMapaFinca } from '../components/MapaFinca'
 
 const EXTENSIONES_ACEPTADAS = '.kmz,.kml,.pdf,.jpg,.jpeg,.png'
@@ -70,8 +71,15 @@ export default function PlanosPage() {
   const [geojsonMapa, setGeojsonMapa] = useState<GeoJSON.FeatureCollection | null>(null)
   const [cargandoMapa, setCargandoMapa] = useState(false)
   const [errorMapa, setErrorMapa] = useState<string | null>(null)
+  // El mapa arranca mostrando el recorrido de hoy (limpio cada día); desde
+  // acá se puede elegir un día anterior para ver su historial.
+  const [fechaMapa, setFechaMapa] = useState(() => fechaLocalHoy())
 
-  const { evaluaciones } = useEvaluacionesLabor({ finca: planoEnMapa ? fincaActual : undefined })
+  const { evaluaciones } = useEvaluacionesLabor({
+    finca: planoEnMapa ? fincaActual : undefined,
+    desde: planoEnMapa ? fechaMapa : undefined,
+    hasta: planoEnMapa ? fechaMapa : undefined,
+  })
   const { perfiles } = usePerfiles()
   const nombrePorOperario = useMemo(() => {
     const mapa = new Map<string, string>()
@@ -83,6 +91,8 @@ export default function PlanosPage() {
     () =>
       evaluaciones
         .filter((ev) => ev.latitud !== null && ev.longitud !== null)
+        .slice()
+        .sort((a, b) => a.created_at.localeCompare(b.created_at))
         .map((ev) => ({
           lat: ev.latitud as number,
           lng: ev.longitud as number,
@@ -103,6 +113,7 @@ export default function PlanosPage() {
     setPlanoEnMapa(plano)
     setGeojsonMapa(null)
     setErrorMapa(null)
+    setFechaMapa(fechaLocalHoy())
     setCargandoMapa(true)
     try {
       const url = await urlPlanoFinca(plano.storage_path)
@@ -167,19 +178,38 @@ export default function PlanosPage() {
         <div className="rounded-xl border border-gray-100 bg-white shadow-sm p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-medium text-gray-900">{planoEnMapa.nombre}</p>
-            <button
-              onClick={cerrarMapa}
-              className="rounded-md border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:border-banex-300 hover:bg-banex-50 hover:text-banex-700"
-            >
-              Cerrar mapa
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="text-sm">
+                <span className="mb-1 block text-gray-600">Recorrido del día</span>
+                <input
+                  type="date"
+                  value={fechaMapa}
+                  max={fechaLocalHoy()}
+                  onChange={(e) => setFechaMapa(e.target.value)}
+                  className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm text-gray-900 focus:border-banex-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-banex-500/20"
+                />
+              </label>
+              <button
+                onClick={cerrarMapa}
+                className="rounded-md border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:border-banex-300 hover:bg-banex-50 hover:text-banex-700"
+              >
+                Cerrar mapa
+              </button>
+            </div>
           </div>
           {cargandoMapa ? (
             <p className="py-8 text-center text-sm text-gray-500">Cargando mapa...</p>
           ) : errorMapa ? (
             <p className="py-8 text-center text-sm text-red-600">{errorMapa}</p>
           ) : (
-            <MapaFinca geojson={geojsonMapa} puntos={puntosEvaluaciones} />
+            <>
+              {puntosEvaluaciones.length === 0 && (
+                <p className="mb-2 text-sm text-gray-500">
+                  Ningún punto de evaluación registrado ese día en esta finca.
+                </p>
+              )}
+              <MapaFinca geojson={geojsonMapa} puntos={puntosEvaluaciones} />
+            </>
           )}
         </div>
       ) : (
