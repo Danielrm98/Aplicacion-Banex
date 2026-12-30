@@ -8,6 +8,8 @@ import { useRepiques } from '../lib/useRepiques'
 import { useCosechaEmbolse } from '../lib/useCosechaEmbolse'
 import { semanasDelAnio, type SemanaReal } from '../lib/anioEmbolses'
 import { colorCintaDe, ESTILO_CINTA } from '../lib/cintaEmbolse'
+import { getIsoYear } from '../lib/isoWeek'
+import { fechaLocalHoy } from '../lib/fechaLocal'
 import { posicionFinca } from '../lib/ordenFincas'
 import type { Finca } from '../types/finca'
 
@@ -45,7 +47,9 @@ function RecobroContenido() {
   )
   const { lotes, loading: loadingLotes } = useLotes()
 
-  const [anio, setAnio] = useState(() => new Date().getFullYear())
+  // Ver el comentario equivalente en Embolses: el año ISO de hoy, no el
+  // calendario, para que coincida con lo que ve el operario en Registrar.
+  const [anio, setAnio] = useState(() => getIsoYear(fechaLocalHoy()))
   const { embolses, loading: loadingEmbolses } = useEmbolses({ anios: [anio] })
   const { repiques, loading: loadingRepiques } = useRepiques({ anios: [anio] })
   const { cosecha, loading: loadingCosecha } = useCosechaEmbolse({ anio })

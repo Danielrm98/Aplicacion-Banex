@@ -8,7 +8,7 @@ import { useLotes } from '../lib/useLotes'
 import { useEmbolses } from '../lib/useEmbolses'
 import { useRepiques } from '../lib/useRepiques'
 import { colorCintaDe, semanaEmbolseDeEdad, ESTILO_CINTA } from '../lib/cintaEmbolse'
-import { getIsoWeek } from '../lib/isoWeek'
+import { getIsoWeek, getIsoYear, semanasEnAnioIso } from '../lib/isoWeek'
 import { fechaLocalHoy } from '../lib/fechaLocal'
 import { obtenerFincaActual, guardarFincaActual } from '../lib/fincaActual'
 import { posicionFinca } from '../lib/ordenFincas'
@@ -26,7 +26,6 @@ import type { CensoPlantasInput } from '../types/censoPlantas'
 import type { Finca } from '../types/finca'
 import type { Lote } from '../types/lote'
 
-const SEMANAS = Array.from({ length: 53 }, (_, i) => i + 1)
 // Edad 0 (recién embolsado) a 12, igual a como BANEX ya lo cuenta en sus
 // propias planillas de repique.
 const EDADES = Array.from({ length: 13 }, (_, i) => i)
@@ -45,8 +44,19 @@ export default function RegistroRepiquePage() {
   )
   const fincaUnicaOperador = esOperador && fincasAsignadas.length === 1 ? fincasAsignadas[0] : null
 
+  // Ver el comentario equivalente en RegistroEmbolsePage: el año calendario
+  // no sirve de valor inicial porque los primeros días de enero todavía
+  // pueden ser la semana ISO 53 del año anterior.
   const [semana, setSemana] = useState(() => getIsoWeek(fechaLocalHoy()))
-  const [anio, setAnio] = useState(() => new Date().getFullYear())
+  const [anio, setAnio] = useState(() => getIsoYear(fechaLocalHoy()))
+  const semanas = useMemo(() => Array.from({ length: semanasEnAnioIso(anio) }, (_, i) => i + 1), [anio])
+
+  function elegirAnio(nuevoAnio: number) {
+    setAnio(nuevoAnio)
+    const maximo = semanasEnAnioIso(nuevoAnio)
+    setSemana((actual) => Math.min(actual, maximo))
+  }
+
   const [fincaSeleccionada, setFincaSeleccionada] = useState<string>('')
 
   useEffect(() => {
@@ -138,7 +148,7 @@ export default function RegistroRepiquePage() {
             onChange={(e) => setSemana(Number(e.target.value))}
             className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm text-gray-900 transition-colors focus:border-banex-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-banex-500/20"
           >
-            {SEMANAS.map((s) => (
+            {semanas.map((s) => (
               <option key={s} value={s}>
                 Semana {s}
               </option>
@@ -151,7 +161,7 @@ export default function RegistroRepiquePage() {
           <input
             type="number"
             value={anio}
-            onChange={(e) => setAnio(Number(e.target.value))}
+            onChange={(e) => elegirAnio(Number(e.target.value))}
             className="w-24 rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm text-gray-900 transition-colors focus:border-banex-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-banex-500/20"
           />
         </label>

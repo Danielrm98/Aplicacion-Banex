@@ -8,7 +8,7 @@ import { useLotes } from '../lib/useLotes'
 import { useEmbolses } from '../lib/useEmbolses'
 import { sumarSemanas } from '../lib/anioEmbolses'
 import { colorCintaDe, ESTILO_CINTA } from '../lib/cintaEmbolse'
-import { getIsoWeek } from '../lib/isoWeek'
+import { getIsoWeek, getIsoYear, semanasEnAnioIso } from '../lib/isoWeek'
 import { fechaLocalHoy } from '../lib/fechaLocal'
 import { obtenerFincaActual, guardarFincaActual } from '../lib/fincaActual'
 import { posicionFinca } from '../lib/ordenFincas'
@@ -22,8 +22,6 @@ import type { Finca } from '../types/finca'
 import type { Lote } from '../types/lote'
 
 type DatosGuardados = DiasEmbolse & { debunching: number | null }
-
-const SEMANAS = Array.from({ length: 53 }, (_, i) => i + 1)
 
 export default function RegistroEmbolsePage() {
   const { session } = useAuth()
@@ -44,8 +42,22 @@ export default function RegistroEmbolsePage() {
   // SIGUIENTE (en la semana calendario 40 se usa la cinta de la semana 41).
   // Por eso todo lo que se guarda y el color mostrado usan "semana + 1", sin
   // que el operario tenga que calcularlo ni elegirlo aparte.
+  // El año calendario (new Date().getFullYear()) no sirve como valor inicial:
+  // los primeros días de enero (1-3) todavía pueden caer en la semana ISO 53
+  // del año anterior (como en 2027), así que mezclar "año calendario" con
+  // "semana ISO" ahí produciría una combinación que no existe (ej. semana 53
+  // del 2027, que solo tiene 52) y el registro saltaría varios años. El año
+  // ISO de la fecha de hoy es el que de verdad corresponde a esa semana.
   const [semana, setSemana] = useState(() => getIsoWeek(fechaLocalHoy()))
-  const [anio, setAnio] = useState(() => new Date().getFullYear())
+  const [anio, setAnio] = useState(() => getIsoYear(fechaLocalHoy()))
+  const semanas = useMemo(() => Array.from({ length: semanasEnAnioIso(anio) }, (_, i) => i + 1), [anio])
+
+  function elegirAnio(nuevoAnio: number) {
+    setAnio(nuevoAnio)
+    const maximo = semanasEnAnioIso(nuevoAnio)
+    setSemana((actual) => Math.min(actual, maximo))
+  }
+
   const semanaRegistro = sumarSemanas(anio, semana, 1)
   const [fincaSeleccionada, setFincaSeleccionada] = useState<string>('')
 
@@ -133,7 +145,7 @@ export default function RegistroEmbolsePage() {
             onChange={(e) => setSemana(Number(e.target.value))}
             className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm text-gray-900 transition-colors focus:border-banex-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-banex-500/20"
           >
-            {SEMANAS.map((s) => (
+            {semanas.map((s) => (
               <option key={s} value={s}>
                 Semana {s}
               </option>
@@ -146,13 +158,16 @@ export default function RegistroEmbolsePage() {
           <input
             type="number"
             value={anio}
-            onChange={(e) => setAnio(Number(e.target.value))}
+            onChange={(e) => elegirAnio(Number(e.target.value))}
             className="w-24 rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm text-gray-900 transition-colors focus:border-banex-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-banex-500/20"
           />
         </label>
 
         <div className="text-sm">
-          <span className="mb-1 block text-gray-600">Cinta color (semana {semanaRegistro.semana})</span>
+          <span className="mb-1 block text-gray-600">
+            Cinta color (semana {semanaRegistro.semana}
+            {semanaRegistro.anio !== anio && `/${semanaRegistro.anio}`})
+          </span>
           <span
             className="inline-block rounded-lg px-3 py-1.5 text-sm font-semibold"
             style={{ backgroundColor: estilo.bg, color: estilo.texto }}
@@ -162,8 +177,11 @@ export default function RegistroEmbolsePage() {
         </div>
       </div>
       <p className="mb-6 text-xs text-gray-400">
-        El embolse de la semana {semana} se hace con la cinta de la semana {semanaRegistro.semana} — por eso el color y
-        lo que guardes aquí quedan registrados en esa semana siguiente.
+        El embolse de la semana {semana}/{anio} se hace con la cinta de la semana {semanaRegistro.semana}/{semanaRegistro.anio}
+         — por eso el color y lo que guardes aquí quedan registrados en esa semana siguiente.
+        {semanaRegistro.anio !== anio && (
+          <> Para volver a ver este registro más adelante, vuelve a elegir Semana {semana} y Año {anio} — no Año {semanaRegistro.anio}.</>
+        )}
       </p>
 
       {loadingLotes || loadingEmbolses || !pendientesCargados ? (
@@ -529,7 +547,8 @@ function TablaRegistro({
           className="inline-block rounded-md px-2 py-0.5 text-xs font-semibold whitespace-nowrap"
           style={{ backgroundColor: estilo.bg, color: estilo.texto }}
         >
-          Cinta {color.charAt(0) + color.slice(1).toLowerCase()} (semana {semanaRegistro})
+          Cinta {color.charAt(0) + color.slice(1).toLowerCase()} (semana {semanaRegistro}
+          {anioRegistro !== anio && `/${anioRegistro}`})
         </span>
       </h2>
 

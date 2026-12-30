@@ -7,6 +7,8 @@ import { useRepiques } from '../lib/useRepiques'
 import { useCosechaEmbolse } from '../lib/useCosechaEmbolse'
 import { semanasDelAnio, type SemanaReal } from '../lib/anioEmbolses'
 import { colorCintaDe, ESTILO_CINTA } from '../lib/cintaEmbolse'
+import { getIsoYear } from '../lib/isoWeek'
+import { fechaLocalHoy } from '../lib/fechaLocal'
 import { obtenerFincaActual, guardarFincaActual } from '../lib/fincaActual'
 import { posicionFinca } from '../lib/ordenFincas'
 import type { Finca } from '../types/finca'
@@ -35,7 +37,9 @@ export default function RepiquesPage() {
   )
   const fincaUnicaOperador = esOperador && fincasAsignadas.length === 1 ? fincasAsignadas[0] : null
 
-  const [anio, setAnio] = useState(() => new Date().getFullYear())
+  // Ver el comentario equivalente en Embolses: el año ISO de hoy, no el
+  // calendario, para que coincida con lo que ve el operario en Registrar.
+  const [anio, setAnio] = useState(() => getIsoYear(fechaLocalHoy()))
   const [fincaSeleccionada, setFincaSeleccionada] = useState<string>('')
 
   useEffect(() => {

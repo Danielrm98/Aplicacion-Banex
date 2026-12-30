@@ -6,6 +6,8 @@ import { useLotes } from '../lib/useLotes'
 import { useEmbolses } from '../lib/useEmbolses'
 import { semanasDelAnio, type SemanaReal } from '../lib/anioEmbolses'
 import { colorCintaDe, ESTILO_CINTA } from '../lib/cintaEmbolse'
+import { getIsoYear } from '../lib/isoWeek'
+import { fechaLocalHoy } from '../lib/fechaLocal'
 import { obtenerFincaActual, guardarFincaActual } from '../lib/fincaActual'
 import { posicionFinca } from '../lib/ordenFincas'
 import { supabase } from '../lib/supabaseClient'
@@ -41,7 +43,10 @@ export default function EmbolsesPage() {
   )
   const fincaUnicaOperador = esOperador && fincasAsignadas.length === 1 ? fincasAsignadas[0] : null
 
-  const [anio, setAnio] = useState(() => new Date().getFullYear())
+  // El año ISO (no el calendario) de hoy, para que el 1-3 de enero siga
+  // mostrando el año en que de verdad cayó la última semana (53) — el mismo
+  // que ve el operario por defecto en Registro de embolse.
+  const [anio, setAnio] = useState(() => getIsoYear(fechaLocalHoy()))
   const [fincaSeleccionada, setFincaSeleccionada] = useState<string>('')
 
   // El perfil (y por lo tanto fincaUnicaOperador/fincasDisponibles) carga de
