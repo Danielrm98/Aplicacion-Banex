@@ -6,7 +6,7 @@ import { esFincaUnificadaVieja } from '../lib/fincasUnificadas'
 import { posicionFinca } from '../lib/ordenFincas'
 import { usePlanosFinca, subirPlanoFinca, eliminarPlanoFinca, urlPlanoFinca, type PlanoFinca } from '../lib/usePlanosFinca'
 import { useEvaluacionesLabor, type Calificacion } from '../lib/useEvaluacionesLabor'
-import { kmzOKmlAGeoJson } from '../lib/kmzParser'
+import { kmzOKmlAGeoJson, combinarFeatureCollections } from '../lib/kmzParser'
 import { fechaLocalHoy } from '../lib/fechaLocal'
 import MapaFinca, { type PuntoMapaFinca } from '../components/MapaFinca'
 
@@ -28,6 +28,12 @@ function esArchivoMapa(nombre: string): boolean {
   const extension = nombre.split('.').pop()?.toLowerCase() ?? ''
   return extension === 'kmz' || extension === 'kml'
 }
+
+function nombreLoteDeArchivo(nombre: string): string {
+  return nombre.replace(/\.(kmz|kml)$/i, '')
+}
+
+type VistaMapa = { tipo: 'uno'; plano: PlanoFinca } | { tipo: 'general' }
 
 export default function PlanosPage() {
   const { fincas } = useFincas()
@@ -67,7 +73,9 @@ export default function PlanosPage() {
     }
   }
 
-  const [planoEnMapa, setPlanoEnMapa] = useState<PlanoFinca | null>(null)
+  const planosMapa = useMemo(() => planos.filter((p) => esArchivoMapa(p.nombre)), [planos])
+
+  const [vistaMapa, setVistaMapa] = useState<VistaMapa | null>(null)
   const [geojsonMapa, setGeojsonMapa] = useState<GeoJSON.FeatureCollection | null>(null)
   const [cargandoMapa, setCargandoMapa] = useState(false)
   const [errorMapa, setErrorMapa] = useState<string | null>(null)
@@ -76,9 +84,9 @@ export default function PlanosPage() {
   const [fechaMapa, setFechaMapa] = useState(() => fechaLocalHoy())
 
   const { evaluaciones } = useEvaluacionesLabor({
-    finca: planoEnMapa ? fincaActual : undefined,
-    desde: planoEnMapa ? fechaMapa : undefined,
-    hasta: planoEnMapa ? fechaMapa : undefined,
+    finca: vistaMapa ? fincaActual : undefined,
+    desde: vistaMapa ? fechaMapa : undefined,
+    hasta: vistaMapa ? fechaMapa : undefined,
   })
   const { perfiles } = usePerfiles()
   const nombrePorOperario = useMemo(() => {
@@ -109,28 +117,35 @@ export default function PlanosPage() {
     [evaluaciones, nombrePorOperario],
   )
 
-  async function abrirMapa(plano: PlanoFinca) {
-    setPlanoEnMapa(plano)
+  async function geojsonDePlano(plano: PlanoFinca): Promise<GeoJSON.FeatureCollection> {
+    const url = await urlPlanoFinca(plano.storage_path)
+    const respuesta = await fetch(url)
+    if (!respuesta.ok) throw new Error(`No se pudo descargar "${plano.nombre}".`)
+    const blob = await respuesta.blob()
+    return kmzOKmlAGeoJson(blob)
+  }
+
+  async function abrirMapa(vista: VistaMapa) {
+    setVistaMapa(vista)
     setGeojsonMapa(null)
     setErrorMapa(null)
     setFechaMapa(fechaLocalHoy())
     setCargandoMapa(true)
     try {
-      const url = await urlPlanoFinca(plano.storage_path)
-      const respuesta = await fetch(url)
-      if (!respuesta.ok) throw new Error('No se pudo descargar el archivo.')
-      const blob = await respuesta.blob()
-      const geojson = await kmzOKmlAGeoJson(blob)
-      setGeojsonMapa(geojson)
+      const lista = vista.tipo === 'uno' ? [vista.plano] : planosMapa
+      const colecciones = await Promise.all(
+        lista.map(async (plano) => ({ etiqueta: nombreLoteDeArchivo(plano.nombre), geojson: await geojsonDePlano(plano) })),
+      )
+      setGeojsonMapa(combinarFeatureCollections(colecciones))
     } catch (err) {
-      setErrorMapa(err instanceof Error ? err.message : 'No se pudo abrir el mapa de este archivo.')
+      setErrorMapa(err instanceof Error ? err.message : 'No se pudo abrir el mapa.')
     } finally {
       setCargandoMapa(false)
     }
   }
 
   function cerrarMapa() {
-    setPlanoEnMapa(null)
+    setVistaMapa(null)
     setGeojsonMapa(null)
     setErrorMapa(null)
   }
@@ -139,7 +154,8 @@ export default function PlanosPage() {
     <div>
       <h1 className="mb-1 text-xl font-bold text-banex-900 sm:text-2xl">Planos</h1>
       <p className="mb-6 text-sm text-gray-500">
-        Mapas y KMZ de cada finca. Un KMZ se abre con todo su detalle en Google Earth o Google Maps al descargarlo.
+        Mapas y KMZ de cada finca. Un KMZ se abre con todo su detalle en Google Earth o Google Maps al descargarlo. Si
+        subes un KMZ por lote, "Ver mapa general" los junta a todos, cada uno con su propio color, en el mismo mapa.
       </p>
 
       <div className="mb-6 flex flex-wrap items-end gap-3 rounded-xl border border-gray-100 bg-white shadow-sm p-4">
@@ -170,14 +186,27 @@ export default function PlanosPage() {
             </button>
           </div>
         )}
+
+        {planosMapa.length > 0 && (
+          <button
+            onClick={() => abrirMapa({ tipo: 'general' })}
+            className="rounded-lg border border-banex-200 bg-banex-50 px-4 py-2 text-sm font-semibold text-banex-700 shadow-sm transition-colors hover:bg-banex-100"
+          >
+            Ver mapa general ({planosMapa.length} {planosMapa.length === 1 ? 'lote' : 'lotes'})
+          </button>
+        )}
       </div>
 
       {errorMsg && <p className="mb-4 text-sm text-red-600">{errorMsg}</p>}
 
-      {planoEnMapa ? (
+      {vistaMapa ? (
         <div className="rounded-xl border border-gray-100 bg-white shadow-sm p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm font-medium text-gray-900">{planoEnMapa.nombre}</p>
+            <p className="text-sm font-medium text-gray-900">
+              {vistaMapa.tipo === 'general'
+                ? `Mapa general de ${fincaActual} (${planosMapa.length} ${planosMapa.length === 1 ? 'lote' : 'lotes'})`
+                : vistaMapa.plano.nombre}
+            </p>
             <div className="flex flex-wrap items-center gap-2">
               <label className="text-sm">
                 <span className="mb-1 block text-gray-600">Recorrido del día</span>
@@ -230,7 +259,7 @@ export default function PlanosPage() {
                   plano={plano}
                   esAdmin={esAdmin}
                   onChanged={refetch}
-                  onVerMapa={esArchivoMapa(plano.nombre) ? () => abrirMapa(plano) : undefined}
+                  onVerMapa={esArchivoMapa(plano.nombre) ? () => abrirMapa({ tipo: 'uno', plano }) : undefined}
                 />
               ))}
             </ul>
@@ -309,7 +338,7 @@ function FilaPlano({
             onClick={onVerMapa}
             className="rounded-md border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:border-banex-300 hover:bg-banex-50 hover:text-banex-700"
           >
-            Ver mapa
+            Ver solo este lote
           </button>
         )}
         {esAdmin && (

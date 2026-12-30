@@ -19,3 +19,19 @@ export async function kmzOKmlAGeoJson(blob: Blob): Promise<GeoJSON.FeatureCollec
   if (error) throw new Error('El archivo no tiene un KML válido adentro.')
   return kml(xml) as GeoJSON.FeatureCollection
 }
+
+/** Junta en una sola colección los GeoJSON de varios archivos (ej. un KMZ
+ * por lote), marcando cada feature con `__lote` (el nombre con el que se
+ * subió ese archivo) para poder distinguirlos y etiquetarlos en el mapa,
+ * sin importar si el KML trae o no su propio `name` interno. */
+export function combinarFeatureCollections(
+  colecciones: { etiqueta: string; geojson: GeoJSON.FeatureCollection }[],
+): GeoJSON.FeatureCollection {
+  const features: GeoJSON.Feature[] = []
+  for (const { etiqueta, geojson } of colecciones) {
+    for (const feature of geojson.features) {
+      features.push({ ...feature, properties: { ...feature.properties, __lote: etiqueta } })
+    }
+  }
+  return { type: 'FeatureCollection', features }
+}

@@ -9,6 +9,29 @@ export interface PuntoMapaFinca {
   detalle: Record<string, string>
 }
 
+// Paleta para distinguir lotes cuando el mapa junta varios KMZ a la vez.
+const PALETA_LOTES = [
+  '#f59e0b',
+  '#06b6d4',
+  '#8b5cf6',
+  '#ec4899',
+  '#22c55e',
+  '#f43f5e',
+  '#3b82f6',
+  '#eab308',
+  '#14b8a6',
+  '#a855f7',
+]
+
+/** Mismo lote (mismo `__lote`) siempre con el mismo color, aunque el mapa se
+ * redibuje o el orden de los features cambie. */
+function colorDeLote(etiqueta: string | undefined, indice: number): string {
+  if (!etiqueta) return PALETA_LOTES[indice % PALETA_LOTES.length]
+  let hash = 0
+  for (let i = 0; i < etiqueta.length; i++) hash = (hash * 31 + etiqueta.charCodeAt(i)) | 0
+  return PALETA_LOTES[Math.abs(hash) % PALETA_LOTES.length]
+}
+
 function popupDesdeDetalle(detalle: Record<string, string>): HTMLElement {
   const contenedor = document.createElement('div')
   contenedor.className = 'text-xs leading-relaxed'
@@ -59,9 +82,22 @@ export default function MapaFinca({
     const bounds = L.latLngBounds([])
 
     if (geojson) {
+      let indiceFeature = 0
       const capa = L.geoJSON(geojson, {
-        style: { color: '#f59e0b', weight: 2, fillColor: '#f59e0b', fillOpacity: 0.08 },
-        pointToLayer: (_feature, latlng) => L.circleMarker(latlng, { radius: 6, color: '#f59e0b', weight: 2, fillOpacity: 0.6 }),
+        style: (feature) => {
+          const etiqueta = feature?.properties?.__lote as string | undefined
+          const color = colorDeLote(etiqueta, indiceFeature++)
+          return { color, weight: 2, fillColor: color, fillOpacity: 0.1 }
+        },
+        pointToLayer: (feature, latlng) => {
+          const etiqueta = feature?.properties?.__lote as string | undefined
+          const color = colorDeLote(etiqueta, indiceFeature++)
+          return L.circleMarker(latlng, { radius: 6, color, weight: 2, fillOpacity: 0.6 })
+        },
+        onEachFeature: (feature, layer) => {
+          const etiqueta = (feature.properties?.__lote ?? feature.properties?.name) as string | undefined
+          if (etiqueta) layer.bindTooltip(etiqueta, { sticky: true, direction: 'center', className: 'text-xs' })
+        },
       })
       capa.addTo(mapa)
       capas.push(capa)
